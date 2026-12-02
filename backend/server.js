@@ -1,0 +1,256 @@
+const http = require('http');
+const path = require('path');
+const crypto = require('crypto');
+const express = require('express');
+const WebSocket = require('ws');
+
+const PORT = process.env.PORT || 3001;
+const MAX_PIECES_PER_ROOM = 400;
+const MAX_ROAD_POINTS = 250;
+const ALLOWED_TYPES = new Set([
+  'road', 'ramp', 'bridge', 'boost', 'loop', 'tunnel',
+  'skyscraper', 'tower', 'plaza', 'park', 'fountain', 'streetlight',
+  'ring', 'crate', 'barrier', 'startline', 'checkpoint', 'grandstand', 'paddock',
+]);
+
+const app = express();
+app.get('/health', (_req, res) => res.json({ ok: true, game: 'draw-and-drive-3d' }));
+
+const distDir = path.join(__dirname, '..', 'frontend', 'dist');
+app.use(express.static(distDir));
+app.get('*', (_req, res) => res.sendFile(path.join(distDir, 'index.html')));
+
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server, maxPayload: 256 * 1024 });
+
+const rooms = new Map();
+
+function genCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  return rooms.has(out) ? genCode() : out;
+}
+
+function send(ws, payload) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+}
+
+function sanitizePiece(raw) {
+  if (!raw || typeof raw !== 'object' || !ALLOWED_TYPES.has(raw.type)) return null;
+  const piece = { type: raw.type };
+  if (raw.type === 'road') {
+    if (!Array.isArray(raw.points) || raw.points.length < 2) return null;
+    piece.points = raw.points.slice(0, MAX_ROAD_POINTS).map((pt) => ({
+      x: Number(pt.x) || 0,
+      y: Number(pt.y) || 0.16,
+      z: Number(pt.z) || 0,
+    }));
+    piece.width = Math.max(2, Math.min(16, Number(raw.width) || 5.8));
+  } else {
+    piece.x = Number(raw.x) || 0;
+    piece.y = Number(raw.y) || 0;
+    piece.z = Number(raw.z) || 0;
+    piece.yaw = Number(raw.yaw) || 0;
+    if (raw.width != null) piece.width = Number(raw.width) || undefined;
+    if (raw.depth != null) piece.depth = Number(raw.depth) || undefined;
+    if (raw.length != null) piece.length = Number(raw.length) || undefined;
+    if (raw.height != null) piece.height = Number(raw.height) || undefined;
+    if (raw.radius != null) piece.radius = Number(raw.radius) || undefined;
+  }
+  return piece;
+}
+
+// Heartbeat every 10s to detect dead sockets
+const heartbeatInterval = setInterval(() => {
+  wss.clients.forEach((ws) => {
+    if (ws.isAlive === false) return ws.terminate();
+    ws.isAlive = false;
+    ws.ping();
+  });
+}, 10000);
+
+wss.on('close', () => clearInterval(heartbeatInterval));
+
+wss.on('connection', (ws) => {
+  ws.isAlive = true;
+  ws.on('pong', () => { ws.isAlive = true; });
+
+  ws.on('message', (raw) => {
+    let msg;
+    try { msg = JSON.parse(raw.toString()); } catch { return; }
+    if (!msg || typeof msg.type !== 'string') return;
+
+    if (msg.type === 'CREATE_ROOM') {
+      const code = genCode();
+      const token = crypto.randomBytes(8).toString('hex');
+      const room = {
+        code,
+        hostWs: ws,
+        guestWs: null,
+        hostToken: token,
+        guestToken: null,
+        hostName: String(msg.name || 'Host').slice(0, 18),
+        guestName: '',
+        hostProfile: null,
+        guestProfile: null,
+        pieces: [],
+        nextPieceId: 1,
+        worldVersion: 0,
+        cleanupTimer: null,
+      };
+      rooms.set(code, room);
+      ws.roomCode = code;
+      ws.isHost = true;
+      ws.playerToken = token;
+      return send(ws, { type: 'ROOM_CREATED', code, token });
+    }
+
+    if (msg.type === 'JOIN_ROOM') {
+      const code = String(msg.code || '').trim().toUpperCase();
+      const room = rooms.get(code);
+      if (!room) return send(ws, { type: 'ERROR', message: 'Room not found' });
+      if (room.guestWs && room.guestWs.readyState === WebSocket.OPEN) {
+        return send(ws, { type: 'ERROR', message: 'Room is full' });
+      }
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+      const token = crypto.randomBytes(8).toString('hex');
+      room.guestWs = ws;
+      room.guestToken = token;
+      room.guestName = String(msg.name || 'Guest').slice(0, 18);
+      ws.roomCode = code;
+      ws.isHost = false;
+      ws.playerToken = token;
+
+      const seed = Math.floor(Math.random() * 999999);
+      send(room.hostWs, { type: 'DRAWCAR_GAME_START', seed, opponentName: room.guestName, isHost: true, token: room.hostToken });
+      send(room.guestWs, { type: 'DRAWCAR_GAME_START', seed, opponentName: room.hostName, isHost: false, token: room.guestToken });
+      send(room.guestWs, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, worldVersion: room.worldVersion });
+      return;
+    }
+
+    if (msg.type === 'RECONNECT') {
+      const code = String(msg.code || '').trim().toUpperCase();
+      const room = rooms.get(code);
+      if (!room) return send(ws, { type: 'ERROR', message: 'Room expired' });
+      const isHost = msg.token && msg.token === room.hostToken;
+      const isGuest = msg.token && msg.token === room.guestToken;
+      if (!isHost && !isGuest) return send(ws, { type: 'ERROR', message: 'Invalid reconnect token' });
+
+      if (room.cleanupTimer) {
+        clearTimeout(room.cleanupTimer);
+        room.cleanupTimer = null;
+      }
+      ws.roomCode = code;
+      ws.isHost = isHost;
+      ws.playerToken = msg.token;
+      if (isHost) room.hostWs = ws;
+      else room.guestWs = ws;
+
+      send(ws, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, worldVersion: room.worldVersion });
+      const oppProfile = isHost ? room.guestProfile : room.hostProfile;
+      if (oppProfile) send(ws, { type: 'DRAWCAR_OPP_PROFILE', ...oppProfile });
+      return;
+    }
+
+    const room = rooms.get(ws.roomCode);
+    if (!room) return;
+    const oppWs = ws.isHost ? room.guestWs : room.hostWs;
+
+    if (msg.type === 'DRAWCAR_CAR_PROFILE') {
+      const payload = {
+        carProfile: msg.carProfile && msg.carProfile.valid ? msg.carProfile : null,
+        paintId: typeof msg.paintId === 'string' ? msg.paintId.slice(0, 24) : 'cobalt',
+      };
+      if (ws.isHost) room.hostProfile = payload;
+      else room.guestProfile = payload;
+      send(oppWs, { type: 'DRAWCAR_OPP_PROFILE', ...payload });
+    } else if (msg.type === 'DRAWCAR_POS') {
+      send(oppWs, {
+        type: 'DRAWCAR_OPP_POS',
+        t: Number(msg.t) || Date.now(),
+        x: Number(msg.x) || 0,
+        y: Number(msg.y) || 0,
+        z: Number(msg.z) || 0,
+        vx: Number(msg.vx) || 0,
+        vz: Number(msg.vz) || 0,
+        yaw: Number(msg.yaw) || 0,
+        speed: Number(msg.speed) || 0,
+        boosting: Boolean(msg.boosting),
+        paintId: typeof msg.paintId === 'string' ? msg.paintId.slice(0, 24) : 'crimson',
+      });
+    } else if (msg.type === 'DRAWCAR_CONSTRUCT') {
+      const action = msg.action;
+      if (action === 'add') {
+        if (room.pieces.length >= MAX_PIECES_PER_ROOM) return;
+        const clean = sanitizePiece(msg.piece);
+        if (!clean) return;
+        clean.id = room.nextPieceId++;
+        clean.owner = ws.isHost ? 'host' : 'guest';
+        room.pieces.push(clean);
+        room.worldVersion++;
+        const out = { type: 'DRAWCAR_OPP_CONSTRUCT', action: 'add', piece: clean, worldVersion: room.worldVersion };
+        send(room.hostWs, out);
+        send(room.guestWs, out);
+      } else if (action === 'remove' && msg.id != null) {
+        const before = room.pieces.length;
+        room.pieces = room.pieces.filter((p) => p.id !== msg.id);
+        if (room.pieces.length !== before) {
+          room.worldVersion++;
+          const out = { type: 'DRAWCAR_OPP_CONSTRUCT', action: 'remove', id: msg.id, worldVersion: room.worldVersion };
+          send(room.hostWs, out);
+          send(room.guestWs, out);
+        }
+      } else if (action === 'undo') {
+        const owner = ws.isHost ? 'host' : 'guest';
+        for (let i = room.pieces.length - 1; i >= 0; i--) {
+          if (room.pieces[i].owner === owner) {
+            const [removed] = room.pieces.splice(i, 1);
+            room.worldVersion++;
+            const out = { type: 'DRAWCAR_OPP_CONSTRUCT', action: 'remove', id: removed.id, worldVersion: room.worldVersion };
+            send(room.hostWs, out);
+            send(room.guestWs, out);
+            break;
+          }
+        }
+      } else if (action === 'clear') {
+        room.pieces = [];
+        room.worldVersion++;
+        const out = { type: 'DRAWCAR_OPP_CONSTRUCT', action: 'clear', worldVersion: room.worldVersion };
+        send(room.hostWs, out);
+        send(room.guestWs, out);
+      } else if (action === 'load_blueprint' && Array.isArray(msg.pieces)) {
+        room.pieces = [];
+        for (const rawP of msg.pieces.slice(0, MAX_PIECES_PER_ROOM)) {
+          const clean = sanitizePiece(rawP);
+          if (clean) {
+            clean.id = room.nextPieceId++;
+            clean.owner = ws.isHost ? 'host' : 'guest';
+            room.pieces.push(clean);
+          }
+        }
+        room.worldVersion++;
+        const snap = { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, worldVersion: room.worldVersion };
+        send(room.hostWs, snap);
+        send(room.guestWs, snap);
+      }
+    }
+  });
+
+  ws.on('close', () => {
+    const room = rooms.get(ws.roomCode);
+    if (!room) return;
+    if (ws.isHost) room.hostWs = null;
+    else room.guestWs = null;
+
+    // Keep room alive for 60s so a dropped player can reconnect
+    if (!room.hostWs && !room.guestWs) {
+      room.cleanupTimer = setTimeout(() => rooms.delete(room.code), 60000);
+    }
+  });
+});
+
+server.listen(PORT, () => console.log(`Draw & Drive 3D server listening on :${PORT}`));

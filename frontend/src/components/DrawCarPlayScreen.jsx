@@ -1,0 +1,1233 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  addConstructPiece,
+  clearConstructs,
+  createAsphaltState,
+  generateProceduralTrack,
+  getStackHeightAt,
+  loadBlueprint,
+  removeConstructNear,
+  resolveCarCollision,
+  respawnCar,
+  snapCoord,
+  stepAsphaltWorld,
+  stepInteractiveObjects,
+  undoConstructPiece,
+  validatePiecePlacement,
+} from '../utils/drawCarModes';
+import { initRapier, RapierVehicleWorld } from '../physics/rapierWorld';
+import { SIM_CONFIG } from '../config/gameConfig';
+import {
+  STARTER_BLUEPRINTS,
+  loadBlueprintFromStorage,
+  saveBlueprintToStorage,
+} from '../utils/drawCarCityPresets';
+import { DrawCarArena3D } from '../utils/drawCarArena3D';
+import { sounds } from '../utils/audio';
+import { useGameKeyboard, useInputMode } from '../utils/useInputMode';
+import './DrawCarPlayScreen.css';
+
+const TOOL_TABS = {
+  roads: [
+    { id: 'road', label: 'DRAW ROAD', icon: '✏️' },
+    { id: 'ramp', label: 'RAMP', icon: '📐' },
+    { id: 'bridge', label: 'BRIDGE', icon: '🌉' },
+    { id: 'boost', label: 'BOOST', icon: '⚡' },
+    { id: 'loop', label: '360° LOOP', icon: '🌀' },
+    { id: 'tunnel', label: 'TUNNEL', icon: '🚇' },
+  ],
+  city: [
+    { id: 'skyscraper', label: 'SKYSCRAPER', icon: '🏢' },
+    { id: 'tower', label: 'SPIRE TOWER', icon: '🗼' },
+    { id: 'plaza', label: 'CITY PLAZA', icon: '🏛' },
+    { id: 'park', label: 'NATURE PARK', icon: '🌲' },
+    { id: 'fountain', label: 'FOUNTAIN', icon: '⛲' },
+    { id: 'streetlight', label: 'STREETLIGHT', icon: '💡' },
+    { id: 'grandstand', label: 'GRANDSTAND', icon: '🏟' },
+    { id: 'paddock', label: 'PADDOCK TENT', icon: '⛺' },
+  ],
+  stunts: [
+    { id: 'ring', label: 'SKY RING', icon: '⭕' },
+    { id: 'crate', label: 'BARREL STACK', icon: '🛢' },
+    { id: 'barrier', label: 'BARRIER', icon: '🚧' },
+    { id: 'startline', label: 'START/FINISH', icon: '🏁' },
+    { id: 'checkpoint', label: 'CHECKPOINT', icon: '🚩' },
+  ],
+};
+
+const TOOL_HINTS = {
+  road: '✏️ Drag on the floor to draw a 3D road (or tap Templates for a starter city!)',
+  ramp: '📐 Tap anywhere to place a Launch Ramp — tap ↻ Rotate to aim it',
+  bridge: '🌉 Tap anywhere to place an Elevated Bridge',
+  boost: '⚡ Tap anywhere to place a Nitro Boost Strip',
+  loop: '🌀 Tap anywhere to place a 360° Stunt Loop',
+  tunnel: '🚇 Tap anywhere to place a Concrete Highway Tunnel',
+  skyscraper: '🏢 Tap anywhere to build a Glass Skyscraper',
+  tower: '🗼 Tap anywhere to build a Spire Tower',
+  plaza: '🏛 Tap anywhere to place a City Plaza',
+  park: '🌲 Tap anywhere to place a Pine Nature Park',
+  fountain: '⛲ Tap anywhere to place a Water Fountain Plaza',
+  streetlight: '💡 Tap anywhere to place a City Streetlight',
+  grandstand: '🏟 Tap anywhere to place a Stadium Grandstand',
+  paddock: '⛺ Tap anywhere to place a Racing Paddock Tent Cluster',
+  ring: '⭕ Tap anywhere to place a Sky Jump Ring (+500 pts)',
+  crate: '📦 Tap anywhere to place Smashable Crates (+150 pts)',
+  barrier: '🚧 Tap anywhere to place a Concrete Highway Barrier',
+  startline: '🏁 Place a Start/Finish Gate to time laps and race your Ghost!',
+  checkpoint: '🚩 Place Checkpoints along your track before crossing Start/Finish',
+  pan: '✋ Drag anywhere to move the camera across your city',
+  erase: '🧹 Tap any road, building, or ramp to erase it',
+};
+
+export default function DrawCarPlayScreen({
+  carProfile,
+  paintId,
+  playerName = 'You',
+  opponentName = '🤖 CYBER BOT',
+  isHost = true,
+  isOnline = false,
+  packetListenerRef = null,
+  onSendPacket = null,
+  onBackToDraw,
+}) {
+  const hostRef = useRef(null);
+  const arenaRef = useRef(null);
+  const rapierRef = useRef(null);
+  const debugPhysicsRef = useRef(false);
+  const minimapRef = useRef(null);
+  const stateRef = useRef(createAsphaltState(carProfile, paintId));
+  const oppRef = useRef({
+    x: isHost ? 6 : -6,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    speed: 0,
+    boosting: false,
+    paintId: isHost ? 'crimson' : 'cobalt',
+  });
+  const inputRef = useRef({
+    forward: false,
+    backward: false,
+    left: false,
+    right: false,
+    boost: false,
+    moveX: 0,
+    moveY: 0,
+  });
+  const knobRef = useRef(null);
+  const joyDragRef = useRef({ active: false, cx: 0, cy: 0 });
+  const buildModeRef = useRef(false);
+  const buildToolRef = useRef('road');
+  const buildHeightRef = useRef(0);
+  const yawStepRef = useRef(0);
+  const snapRef = useRef(true);
+  const allowStackRef = useRef(false);
+  const drawPtsRef = useRef([]);
+  const drawingRef = useRef(false);
+  const panDragRef = useRef({ active: false, mode: 'pan', lx: 0, ly: 0 });
+  const flyKeysRef = useRef({ w: false, s: false, a: false, d: false, q: false, e: false, shift: false, ctrl: false });
+
+  const [buildMode, setBuildMode] = useState(false);
+  const [activeTab, setActiveTab] = useState('roads');
+  const [buildTool, setBuildTool] = useState('road');
+  const [buildHeight, setBuildHeight] = useState(0);
+  const [yawDeg, setYawDeg] = useState(0);
+  const [snapGrid, setSnapGrid] = useState(true);
+  const [allowStack, setAllowStack] = useState(false);
+  const [timeOfDay, setTimeOfDay] = useState('day');
+  const [weather, setWeather] = useState('clear');
+  const [quality, setQuality] = useState('high');
+  const [showStats, setShowStats] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [perfStats, setPerfStats] = useState({ fps: 60, drawCalls: 0, triangles: 0 });
+  const [placeStatus, setPlaceStatus] = useState({ valid: true, reason: '' });
+  const [cleanHud, setCleanHud] = useState(false);
+  const [toast, setToast] = useState('');
+  const { isLaptop } = useInputMode();
+  const [hud, setHud] = useState({
+    speed: 0,
+    nitro: 100,
+    distance: 0,
+    topSpeed: 0,
+    stuntScore: 0,
+    lastStuntLabel: '',
+    pieceCount: 0,
+    lapMs: 0,
+    bestLapMs: 0,
+  });
+
+  useEffect(() => {
+    buildModeRef.current = buildMode;
+    if (!buildMode) arenaRef.current?.setGhostPreview(null);
+  }, [buildMode]);
+
+  useEffect(() => {
+    buildToolRef.current = buildTool;
+    if (buildTool === 'road' || buildTool === 'pan' || buildTool === 'erase') {
+      arenaRef.current?.setGhostPreview(null);
+    }
+  }, [buildTool]);
+
+  useEffect(() => {
+    buildHeightRef.current = buildHeight;
+  }, [buildHeight]);
+
+  useEffect(() => {
+    yawStepRef.current = (yawDeg * Math.PI) / 180;
+  }, [yawDeg]);
+
+  useEffect(() => {
+    snapRef.current = snapGrid;
+  }, [snapGrid]);
+
+  useEffect(() => {
+    allowStackRef.current = allowStack;
+  }, [allowStack]);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2000);
+  };
+
+  const onExtraKey = useCallback((e, k) => {
+    if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
+      setShowHelp((h) => !h);
+      return;
+    }
+    if (e.key === 'Escape') {
+      setShowHelp(false);
+      setShowSettings(false);
+      return;
+    }
+    if (e.key === 'F3') {
+      e.preventDefault();
+      setShowStats((s) => !s);
+      return;
+    }
+    if (e.key === 'F4') {
+      e.preventDefault();
+      debugPhysicsRef.current = !debugPhysicsRef.current;
+      showToast(`Physics Debug: ${debugPhysicsRef.current ? 'ON' : 'OFF'}`);
+      return;
+    }
+    if (k === 'b' || e.key === 'Enter') {
+      setBuildMode((m) => !m);
+      return;
+    }
+    if (k === 'h') {
+      setCleanHud((c) => !c);
+      return;
+    }
+    if (k === 'c' && !buildModeRef.current) {
+      const m = arenaRef.current?.cycleDriveCam();
+      sounds.playClick();
+      if (m) showToast(`Camera: ${m.toUpperCase()}`);
+      return;
+    }
+    if (k === 'r') {
+      if (buildModeRef.current) {
+        setYawDeg((d) => (d + (e.shiftKey ? 15 : 90)) % 360);
+      } else {
+        respawnCar(stateRef.current);
+        rapierRef.current?.respawn(stateRef.current.player.x, stateRef.current.player.y + 1.1, stateRef.current.player.z, 0);
+        sounds.playClick();
+        showToast('Respawned');
+      }
+      return;
+    }
+    if (buildModeRef.current) {
+      if (e.key === 'PageUp') setBuildHeight((h) => Math.min(80, Number((h + 0.5).toFixed(1))));
+      if (e.key === 'PageDown') setBuildHeight((h) => Math.max(0, Number((h - 0.5).toFixed(1))));
+      if (k === '1') arenaRef.current?.setBuildAnglePreset('top');
+      if (k === '2') arenaRef.current?.setBuildAnglePreset('iso');
+      if (k === '3') arenaRef.current?.setBuildAnglePreset('street');
+      if (e.key === 'Home') arenaRef.current?.frameCity(stateRef.current.constructs);
+    }
+  }, []);
+
+  // Track WASD + Q/E for smooth free-fly build camera
+  useEffect(() => {
+    const onKey = (down) => (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const k = e.key.toLowerCase();
+      const fk = flyKeysRef.current;
+      if (k === 'w' || e.key === 'ArrowUp') fk.w = down;
+      if (k === 's' || e.key === 'ArrowDown') fk.s = down;
+      if (k === 'a' || e.key === 'ArrowLeft') fk.a = down;
+      if (k === 'd' || e.key === 'ArrowRight') fk.d = down;
+      if (k === 'q') fk.q = down;
+      if (k === 'e') fk.e = down;
+      fk.shift = e.shiftKey;
+      fk.ctrl = e.ctrlKey;
+    };
+    const kd = onKey(true);
+    const ku = onKey(false);
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    return () => {
+      window.removeEventListener('keydown', kd);
+      window.removeEventListener('keyup', ku);
+    };
+  }, []);
+
+  useGameKeyboard(inputRef, { spaceField: 'boost', shiftField: 'boost', onExtraKey });
+
+  useEffect(() => {
+    if (!isOnline || !packetListenerRef) return undefined;
+    // Share our drawn car profile with the friend immediately
+    onSendPacket?.({ type: 'DRAWCAR_CAR_PROFILE', carProfile, paintId });
+
+    packetListenerRef.current = (msg) => {
+      if (msg.type === 'DRAWCAR_OPP_PROFILE') {
+        oppRef.current.carProfile = msg.carProfile || oppRef.current.carProfile;
+        oppRef.current.paintId = msg.paintId || oppRef.current.paintId;
+      } else if (msg.type === 'DRAWCAR_WORLD_SNAPSHOT') {
+        const st = stateRef.current;
+        clearConstructs(st);
+        for (const piece of msg.pieces || []) {
+          addConstructPiece(st, piece);
+        }
+      } else if (msg.type === 'DRAWCAR_OPP_POS') {
+        Object.assign(oppRef.current, {
+          x: msg.x ?? oppRef.current.x,
+          y: msg.y ?? oppRef.current.y,
+          z: msg.z ?? oppRef.current.z,
+          vx: msg.vx ?? 0,
+          vz: msg.vz ?? 0,
+          yaw: msg.yaw ?? oppRef.current.yaw,
+          speed: msg.speed ?? 0,
+          boosting: Boolean(msg.boosting),
+          paintId: msg.paintId || oppRef.current.paintId,
+        });
+      } else if (msg.type === 'DRAWCAR_OPP_CONSTRUCT') {
+        const st = stateRef.current;
+        if (msg.action === 'add' && msg.piece) {
+          if (!st.constructs.some((c) => c.id === msg.piece.id)) {
+            addConstructPiece(st, msg.piece);
+          }
+        } else if (msg.action === 'clear') {
+          clearConstructs(st);
+        } else if (msg.action === 'undo') {
+          undoConstructPiece(st);
+        } else if (msg.action === 'remove' && msg.id != null) {
+          st.constructs = st.constructs.filter((c) => c.id !== msg.id);
+        }
+      }
+    };
+    return () => {
+      if (packetListenerRef) packetListenerRef.current = null;
+    };
+  }, [isOnline, packetListenerRef, carProfile, paintId, onSendPacket]);
+
+  useEffect(() => {
+    if (!hostRef.current) return undefined;
+    const arena = new DrawCarArena3D(hostRef.current);
+    arenaRef.current = arena;
+    if (!isOnline && stateRef.current.constructs.length === 0) {
+      loadBlueprint(stateRef.current, STARTER_BLUEPRINTS.downtown.pieces);
+    }
+    const onResize = () => arena.resize();
+    window.addEventListener('resize', onResize);
+
+    let disposed = false;
+    initRapier().then(() => {
+      if (disposed) return;
+      const rw = new RapierVehicleWorld(carProfile);
+      rw.syncConstructs(stateRef.current.constructs);
+      rapierRef.current = rw;
+    }).catch(() => {});
+
+    let rafId = 0;
+    let lastTime = performance.now();
+    let accumulator = 0;
+    let lastNet = 0;
+    let lastHud = 0;
+    let fpsFrames = 0;
+    let fpsTimer = lastTime;
+    const prevHud = { speed: -1, nitro: -1, stuntScore: -1, lastStuntLabel: '', pieceCount: -1 };
+
+    const loop = (now) => {
+      rafId = requestAnimationFrame(loop);
+      const rawDt = Math.min(SIM_CONFIG.maxFrameDt, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const st = stateRef.current;
+
+      if (buildModeRef.current) {
+        sounds.stopCarAudio();
+        const fk = flyKeysRef.current;
+        const fwd = (fk.w ? 1 : 0) - (fk.s ? 1 : 0);
+        const right = (fk.d ? 1 : 0) - (fk.a ? 1 : 0);
+        const up = (fk.e ? 1 : 0) - (fk.q ? 1 : 0);
+        if (fwd !== 0 || right !== 0 || up !== 0) {
+          const mult = fk.shift ? 2.5 : fk.ctrl ? 0.35 : 1;
+          arena.flyBuildCamera(fwd, right, up, rawDt, mult);
+        }
+      } else {
+        accumulator += rawDt;
+        while (accumulator >= SIM_CONFIG.fixedDt) {
+          let events = [];
+          if (rapierRef.current) {
+            rapierRef.current.step(inputRef.current, SIM_CONFIG.fixedDt, st, oppRef.current);
+            events = stepInteractiveObjects(st, SIM_CONFIG.fixedDt);
+          } else {
+            const res = stepAsphaltWorld(st, inputRef.current, SIM_CONFIG.fixedDt);
+            events = res.events;
+            resolveCarCollision(st, oppRef.current);
+          }
+          for (const ev of events) {
+            if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
+              sounds.playLockIn();
+            } else if (ev.type === 'smash_bonus' || ev.type === 'checkpoint' || ev.type === 'lap_start') {
+              sounds.playClick();
+            }
+          }
+          accumulator -= SIM_CONFIG.fixedDt;
+        }
+      }
+
+      if (!isOnline) {
+        // Friendly Bot Rival cruising around the city ring in solo mode
+        const t = now * 0.00055;
+        const r = 34;
+        oppRef.current.x = Math.cos(t) * r;
+        oppRef.current.z = Math.sin(t) * r;
+        oppRef.current.vx = -Math.sin(t) * r * 0.00055 * 1000;
+        oppRef.current.vz = Math.cos(t) * r * 0.00055 * 1000;
+        oppRef.current.yaw = -t;
+        oppRef.current.speed = 14;
+        oppRef.current.boosting = Math.sin(t * 2) > 0.65;
+      } else if (now - lastNet > 45) {
+        lastNet = now;
+        const p = st.player;
+        onSendPacket?.({
+          type: 'DRAWCAR_POS',
+          t: now,
+          x: Number(p.x.toFixed(2)),
+          y: Number(p.y.toFixed(2)),
+          z: Number(p.z.toFixed(2)),
+          vx: Number(p.vx.toFixed(2)),
+          vz: Number(p.vz.toFixed(2)),
+          yaw: Number(p.yaw.toFixed(2)),
+          speed: Number(p.speed.toFixed(1)),
+          boosting: Boolean(p.boosting),
+          paintId,
+        });
+      }
+
+      if (now - lastHud >= 1000 / SIM_CONFIG.hudHz) {
+        lastHud = now;
+        const p = st.player;
+        const nextHud = {
+          speed: Math.round(p.speed * 4.5),
+          nitro: Math.round(p.nitro),
+          distance: Math.round(st.distance),
+          topSpeed: st.topSpeed,
+          stuntScore: st.stuntScore,
+          lastStuntLabel: st.lastStuntLabel,
+          pieceCount: st.constructs.length,
+          lapMs: st.race?.active ? Math.round((st.time - st.race.lapStartTime) * 1000) : 0,
+          bestLapMs: st.race?.bestLapMs || 0,
+        };
+        if (
+          nextHud.speed !== prevHud.speed ||
+          nextHud.nitro !== prevHud.nitro ||
+          nextHud.stuntScore !== prevHud.stuntScore ||
+          nextHud.lastStuntLabel !== prevHud.lastStuntLabel ||
+          nextHud.pieceCount !== prevHud.pieceCount ||
+          Math.floor(nextHud.lapMs / 100) !== Math.floor((prevHud.lapMs || 0) / 100) ||
+          nextHud.bestLapMs !== prevHud.bestLapMs
+        ) {
+          Object.assign(prevHud, nextHud);
+          setHud(nextHud);
+        }
+
+        // Render compact 10 Hz Mini-Map
+        const mm = minimapRef.current;
+        if (mm) {
+          const ctx = mm.getContext('2d');
+          const w = mm.width;
+          const h = mm.height;
+          ctx.clearRect(0, 0, w, h);
+          const scale = 0.65;
+          const cx = w * 0.5;
+          const cy = h * 0.5;
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+          ctx.lineWidth = 2;
+          for (const c of st.constructs) {
+            if (c.type === 'road' && Array.isArray(c.points) && c.points.length >= 2) {
+              ctx.beginPath();
+              c.points.forEach((pt, idx) => {
+                const mx = cx + (pt.x - p.x) * scale;
+                const my = cy + (pt.z - p.z) * scale;
+                if (idx === 0) ctx.moveTo(mx, my);
+                else ctx.lineTo(mx, my);
+              });
+              ctx.stroke();
+            } else if (typeof c.x === 'number' && typeof c.z === 'number') {
+              ctx.fillStyle = c.type === 'skyscraper' || c.type === 'tower' ? '#64748b' : '#38bdf8';
+              ctx.fillRect(cx + (c.x - p.x) * scale - 2, cy + (c.z - p.z) * scale - 2, 4, 4);
+            }
+          }
+
+          // Opponent dot
+          const ox = cx + ((oppRef.current.x || 0) - p.x) * scale;
+          const oz = cy + ((oppRef.current.z || 0) - p.z) * scale;
+          ctx.fillStyle = '#fb7185';
+          ctx.beginPath();
+          ctx.arc(Math.max(4, Math.min(w - 4, ox)), Math.max(4, Math.min(h - 4, oz)), 3.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Player directional arrow at center
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(-p.yaw);
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.moveTo(0, -5);
+          ctx.lineTo(4, 4);
+          ctx.lineTo(-4, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      fpsFrames++;
+      if (now - fpsTimer >= 500) {
+        const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
+        fpsFrames = 0;
+        fpsTimer = now;
+        const stats = arena.getStats();
+        setPerfStats({ fps, drawCalls: stats.drawCalls, triangles: stats.triangles });
+      }
+
+      const debugBuffers = debugPhysicsRef.current && rapierRef.current ? rapierRef.current.getDebugBuffers() : null;
+      arena.renderState(st, { buildMode: buildModeRef.current, opponent: oppRef.current, dt: rawDt, debugBuffers });
+      if (!buildModeRef.current) {
+        sounds.updateCarAudio({ speed: st.player.speed, boosting: st.player.boosting, active: true });
+      }
+    };
+
+    rafId = requestAnimationFrame(loop);
+    return () => {
+      disposed = true;
+      rapierRef.current?.dispose();
+      rapierRef.current = null;
+      sounds.stopCarAudio();
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      arena.dispose();
+      arenaRef.current = null;
+    };
+  }, []);
+
+  const makePieceAt = (tool, x, z) => {
+    const sx = snapRef.current ? snapCoord(x, 4) : x;
+    const sz = snapRef.current ? snapCoord(z, 4) : z;
+    const stackY = allowStackRef.current ? getStackHeightAt(stateRef.current.constructs, sx, sz) : 0;
+    const elevY = stackY + buildHeightRef.current;
+    const yaw = yawStepRef.current;
+
+    if (tool === 'ring') {
+      return { type: 'ring', x: sx, y: elevY + 5.5, z: sz, yaw };
+    }
+    if (tool === 'bridge') {
+      return { type: 'bridge', x: sx, y: stackY, z: sz, yaw, height: buildHeightRef.current > 0 ? buildHeightRef.current : 3.2 };
+    }
+    return { type: tool, x: sx, y: elevY, z: sz, yaw };
+  };
+
+  const onCanvasPointerDown = (e) => {
+    if (!buildMode || !arenaRef.current) return;
+    const tool = buildToolRef.current;
+
+    if (e.button === 1 || (e.button === 2 && e.altKey)) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      panDragRef.current = { active: true, mode: 'orbit', lx: e.clientX, ly: e.clientY };
+      return;
+    }
+
+    if (tool === 'pan' || e.button === 2) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      panDragRef.current = { active: true, mode: 'pan', lx: e.clientX, ly: e.clientY };
+      return;
+    }
+
+    const elevY = buildHeightRef.current;
+    const pt = arenaRef.current.screenToFloorPoint(e.clientX, e.clientY, elevY);
+    if (!pt) return;
+
+    const st = stateRef.current;
+
+    if (tool === 'erase') {
+      const removed = removeConstructNear(st, pt.x, pt.z, 8);
+      if (removed) {
+        if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'remove', id: removed.id });
+        sounds.playClick();
+        showToast('Piece erased');
+      }
+      return;
+    }
+
+    if (tool === 'road') {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      drawingRef.current = true;
+      const sx = snapRef.current ? snapCoord(pt.x, 2) : pt.x;
+      const sz = snapRef.current ? snapCoord(pt.z, 2) : pt.z;
+      drawPtsRef.current = [{ x: sx, y: elevY + 0.16, z: sz }];
+      arenaRef.current.setPreviewStroke(drawPtsRef.current);
+    } else {
+      const piece = makePieceAt(tool, pt.x, pt.z);
+      const check = validatePiecePlacement(st.constructs, piece, { allowStack: allowStackRef.current });
+      if (!check.valid) {
+        showToast(`Blocked: ${check.reason}`);
+        return;
+      }
+      if (isOnline) {
+        onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece });
+      } else {
+        addConstructPiece(st, piece);
+      }
+      sounds.playClick();
+    }
+  };
+
+  const onCanvasPointerMove = (e) => {
+    if (!buildMode || !arenaRef.current) return;
+    if (panDragRef.current.active) {
+      const dx = e.clientX - panDragRef.current.lx;
+      const dy = e.clientY - panDragRef.current.ly;
+      panDragRef.current.lx = e.clientX;
+      panDragRef.current.ly = e.clientY;
+      if (panDragRef.current.mode === 'orbit') {
+        arenaRef.current.orbitBuildCamera(-dx * 0.008, dy * 0.006);
+      } else {
+        arenaRef.current.panBuildCamera(-dx * 0.14, -dy * 0.14);
+      }
+      return;
+    }
+
+    const elevY = buildHeightRef.current;
+    const pt = arenaRef.current.screenToFloorPoint(e.clientX, e.clientY, elevY);
+    if (!pt) return;
+
+    const tool = buildToolRef.current;
+    if (tool === 'erase' || tool === 'pan') return;
+    if (tool === 'road') {
+      if (!drawingRef.current) return;
+      const pts = drawPtsRef.current;
+      const last = pts[pts.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.z - last.z) >= 2.2) {
+        pts.push({ x: pt.x, y: elevY + 0.16, z: pt.z });
+        arenaRef.current.setPreviewStroke(pts);
+      }
+    } else {
+      const piece = makePieceAt(tool, pt.x, pt.z);
+      const check = validatePiecePlacement(stateRef.current.constructs, piece, { allowStack: allowStackRef.current });
+      setPlaceStatus(check);
+      arenaRef.current.setGhostPreview(piece, check.valid);
+    }
+  };
+
+  const onCanvasPointerUp = () => {
+    panDragRef.current.active = false;
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    const pts = drawPtsRef.current;
+    arenaRef.current?.setPreviewStroke([]);
+    if (pts.length >= 2) {
+      const road = { type: 'road', points: pts, width: 5.8 };
+      if (isOnline) {
+        onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: road });
+      } else {
+        addConstructPiece(stateRef.current, road);
+      }
+      sounds.playLockIn();
+    }
+    drawPtsRef.current = [];
+  };
+
+  const onCanvasWheel = (e) => {
+    if (!buildMode || !arenaRef.current) return;
+    if (e.altKey) {
+      const step = e.deltaY > 0 ? -0.5 : 0.5;
+      setBuildHeight((h) => Math.max(0, Math.min(80, Number((h + step).toFixed(1)))));
+    } else {
+      arenaRef.current.zoomBuildCamera(e.deltaY > 0 ? 0.12 : -0.12);
+    }
+  };
+
+  const onJoyDown = (e) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const rect = e.currentTarget.getBoundingClientRect();
+    joyDragRef.current = {
+      active: true,
+      cx: rect.left + rect.width * 0.5,
+      cy: rect.top + rect.height * 0.5,
+    };
+  };
+
+  const onJoyMove = (e) => {
+    if (!joyDragRef.current.active) return;
+    const dx = e.clientX - joyDragRef.current.cx;
+    const dy = e.clientY - joyDragRef.current.cy;
+    const maxR = 38;
+    const clamped = Math.min(maxR, Math.hypot(dx, dy));
+    const ang = Math.atan2(dy, dx);
+    const kx = Math.cos(ang) * clamped;
+    const ky = Math.sin(ang) * clamped;
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translate(calc(-50% + ${kx}px), calc(-50% + ${ky}px))`;
+    }
+    inputRef.current.moveX = kx / maxR;
+    inputRef.current.moveY = -ky / maxR;
+  };
+
+  const onJoyUp = () => {
+    joyDragRef.current.active = false;
+    inputRef.current.moveX = 0;
+    inputRef.current.moveY = 0;
+    if (knobRef.current) {
+      knobRef.current.style.transform = 'translate(-50%, -50%)';
+    }
+  };
+
+  const bindBtn = (key) => ({
+    onPointerDown: (e) => { e.preventDefault(); inputRef.current[key] = true; },
+    onPointerUp: () => { inputRef.current[key] = false; },
+    onPointerCancel: () => { inputRef.current[key] = false; },
+    onPointerLeave: () => { inputRef.current[key] = false; },
+  });
+
+  const handleLoadStarter = (key) => {
+    const bp = STARTER_BLUEPRINTS[key];
+    if (!bp) return;
+    if (isOnline) {
+      onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'load_blueprint', pieces: bp.pieces });
+    } else {
+      loadBlueprint(stateRef.current, bp.pieces);
+    }
+    sounds.playLockIn();
+    showToast(`Loaded "${bp.name}"!`);
+  };
+
+  const cycleTimeOfDay = () => {
+    const order = ['day', 'sunset', 'night'];
+    const next = order[(order.indexOf(timeOfDay) + 1) % order.length];
+    setTimeOfDay(next);
+    arenaRef.current?.setTimeOfDay(next);
+    sounds.playClick();
+  };
+
+  const cycleQuality = () => {
+    const order = ['high', 'medium', 'low'];
+    const next = order[(order.indexOf(quality) + 1) % order.length];
+    setQuality(next);
+    arenaRef.current?.setQuality(next);
+    sounds.playClick();
+    showToast(`Quality: ${next.toUpperCase()}`);
+  };
+
+  return (
+    <div className="dcplay-shell" onContextMenu={(e) => e.preventDefault()}>
+      <div
+        ref={hostRef}
+        className={`dcplay-viewport ${buildMode ? 'dcplay-viewport--build' : ''}`}
+        onPointerDown={onCanvasPointerDown}
+        onPointerMove={onCanvasPointerMove}
+        onPointerUp={onCanvasPointerUp}
+        onPointerCancel={onCanvasPointerUp}
+        onWheel={onCanvasWheel}
+      />
+
+      <div className="dcplay-hud">
+        <header className="dcplay-top">
+          {!cleanHud ? (
+            <>
+              <div className="dc-glass-pill">
+                <button type="button" className="dc-nav-btn" onClick={onBackToDraw}>
+                  ← Pad
+                </button>
+                <span className="dc-divider" />
+                <button
+                  type="button"
+                  className={`dc-nav-btn ${!buildMode ? 'dc-nav-btn--active' : ''}`}
+                  onClick={() => { sounds.playClick(); setBuildMode(false); }}
+                >
+                  Drive
+                </button>
+                <button
+                  type="button"
+                  className={`dc-nav-btn ${buildMode ? 'dc-nav-btn--active' : ''}`}
+                  onClick={() => { sounds.playClick(); setBuildMode(true); }}
+                >
+                  Build ({hud.pieceCount})
+                </button>
+              </div>
+
+              <div className="dc-match-chip">
+                <span className="dc-match-name">vs {opponentName}</span>
+                {hud.lapMs > 0 ? (
+                  <span className="dc-match-score">🏁 {(hud.lapMs / 1000).toFixed(1)}s</span>
+                ) : (
+                  <span className="dc-match-score">★ {hud.stuntScore}</span>
+                )}
+                {hud.bestLapMs > 0 && (
+                  <span style={{ color: '#34d399', fontSize: '0.72rem', fontWeight: 700 }}>
+                    BEST {(hud.bestLapMs / 1000).toFixed(2)}s
+                  </span>
+                )}
+              </div>
+
+              <div className="dc-settings-wrap">
+                <div className="dc-glass-pill">
+                  {!buildMode && (
+                    <button
+                      type="button"
+                      className="dc-nav-btn dc-nav-btn--icon"
+                      title="Camera angle (C)"
+                      onClick={() => {
+                        const m = arenaRef.current?.cycleDriveCam();
+                        sounds.playClick();
+                        if (m) showToast(`Camera: ${m.toUpperCase()}`);
+                      }}
+                    >
+                      🎥
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={`dc-nav-btn dc-nav-btn--icon ${showSettings ? 'dc-nav-btn--active' : ''}`}
+                    title="Settings & Controls"
+                    onClick={() => { sounds.playClick(); setShowSettings((s) => !s); }}
+                  >
+                    ⚙
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-nav-btn dc-nav-btn--icon"
+                    title="Clean view (H)"
+                    onClick={() => { sounds.playClick(); setCleanHud(true); setShowSettings(false); }}
+                  >
+                    👁
+                  </button>
+                </div>
+
+                {showSettings && (
+                  <div className="dc-popover" onClick={(e) => e.stopPropagation()}>
+                    <div className="dc-pop-row">
+                      <span className="dc-pop-lbl">Time of Day</span>
+                      <div className="dc-seg">
+                        {['day', 'sunset', 'night'].map((tod) => (
+                          <button
+                            key={tod}
+                            type="button"
+                            className={`dc-seg-btn ${timeOfDay === tod ? 'dc-seg-btn--active' : ''}`}
+                            onClick={() => {
+                              setTimeOfDay(tod);
+                              arenaRef.current?.setTimeOfDay(tod);
+                              sounds.playClick();
+                            }}
+                          >
+                            {tod === 'day' ? 'Day' : tod === 'sunset' ? 'Sunset' : 'Night'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="dc-pop-row">
+                      <span className="dc-pop-lbl">Weather</span>
+                      <div className="dc-seg" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                        {['clear', 'rain'].map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            className={`dc-seg-btn ${weather === w ? 'dc-seg-btn--active' : ''}`}
+                            onClick={() => {
+                              setWeather(w);
+                              stateRef.current.weather = w;
+                              arenaRef.current?.setWeather(w);
+                              sounds.playClick();
+                            }}
+                          >
+                            {w === 'clear' ? '☀ Clear' : '🌧 Wet / Rain'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="dc-pop-row">
+                      <span className="dc-pop-lbl">Graphics</span>
+                      <div className="dc-seg">
+                        {['low', 'medium', 'high'].map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            className={`dc-seg-btn ${quality === q ? 'dc-seg-btn--active' : ''}`}
+                            onClick={() => {
+                              setQuality(q);
+                              arenaRef.current?.setQuality(q);
+                              sounds.playClick();
+                            }}
+                          >
+                            {q === 'low' ? 'Low' : q === 'medium' ? 'Med' : 'High'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="dc-pop-actions">
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          respawnCar(stateRef.current);
+                          sounds.playClick();
+                          setShowSettings(false);
+                          showToast('Respawned');
+                        }}
+                      >
+                        ↺ Respawn
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          setShowSettings(false);
+                          setShowHelp(true);
+                        }}
+                      >
+                        ? Shortcuts
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="dc-glass-pill" style={{ marginLeft: 'auto' }}>
+              <button
+                type="button"
+                className="dc-nav-btn"
+                title="Show HUD (H)"
+                onClick={() => { sounds.playClick(); setCleanHud(false); }}
+              >
+                👁 Show HUD
+              </button>
+            </div>
+          )}
+        </header>
+
+        {toast && <div className="dc-toast">{toast}</div>}
+        {showStats && (
+          <div className="dc-perf-badge">
+            {perfStats.fps} FPS · {perfStats.drawCalls} draws · {Math.round(perfStats.triangles / 1000)}k tris
+          </div>
+        )}
+        {!buildMode && !cleanHud && hud.lastStuntLabel && (
+          <div className="dc-stunt-banner">{hud.lastStuntLabel}</div>
+        )}
+
+        {buildMode && !cleanHud ? (
+          <footer className="dc-builder-wrap">
+            {!placeStatus.valid && (
+              <div className="dc-builder-hint" style={{ borderColor: 'rgba(239,68,68,0.6)', color: '#fecaca' }}>
+                ⛔ {placeStatus.reason}
+              </div>
+            )}
+
+            <div className="dc-builder-dock">
+              <div className="dc-builder-row">
+                {[
+                  { id: 'roads', label: 'Roads' },
+                  { id: 'city', label: 'City' },
+                  { id: 'stunts', label: 'Stunts' },
+                  { id: 'blueprints', label: 'Templates' },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`dc-tab-btn ${activeTab === tab.id ? 'dc-tab-btn--active' : ''}`}
+                    onClick={() => { sounds.playClick(); setActiveTab(tab.id); }}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+                <span className="dc-divider" />
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => { sounds.playClick(); setYawDeg((d) => (d + 90) % 360); }}
+                >
+                  ↻ {yawDeg}°
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => { sounds.playClick(); setBuildHeight((v) => Math.max(0, Number((v - 0.5).toFixed(1)))); }}
+                >
+                  −0.5m
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => { sounds.playClick(); setBuildHeight((v) => Math.min(80, Number((v + 0.5).toFixed(1)))); }}
+                >
+                  +{buildHeight}m
+                </button>
+                <button
+                  type="button"
+                  className={`dc-tool-btn ${snapGrid ? 'dc-tool-btn--active' : ''}`}
+                  onClick={() => { sounds.playClick(); setSnapGrid((s) => !s); }}
+                >
+                  Snap
+                </button>
+                <button
+                  type="button"
+                  className={`dc-tool-btn ${allowStack ? 'dc-tool-btn--active' : ''}`}
+                  onClick={() => { sounds.playClick(); setAllowStack((s) => !s); }}
+                >
+                  Stack
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    sounds.playClick();
+                    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'undo' });
+                    else undoConstructPiece(stateRef.current);
+                  }}
+                >
+                  Undo
+                </button>
+                <button
+                  type="button"
+                  className={`dc-tool-btn ${confirmClear ? 'dc-tool-btn--danger' : ''}`}
+                  onClick={() => {
+                    sounds.playClick();
+                    if (!confirmClear) {
+                      setConfirmClear(true);
+                      setTimeout(() => setConfirmClear(false), 3000);
+                      return;
+                    }
+                    setConfirmClear(false);
+                    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'clear' });
+                    else clearConstructs(stateRef.current);
+                    showToast('City cleared');
+                  }}
+                >
+                  {confirmClear ? 'Confirm Clear?' : 'Clear'}
+                </button>
+                <button
+                  type="button"
+                  className="dc-drive-cta"
+                  onClick={() => { sounds.playLockIn(); setBuildMode(false); }}
+                >
+                  ▶ Drive
+                </button>
+              </div>
+
+              {activeTab === 'blueprints' ? (
+                <div className="dc-builder-row">
+                  <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('downtown')}>
+                    Harbor Circuit
+                  </button>
+                  <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('skyline')}>
+                    Skyline Loop
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
+                    onClick={() => {
+                      const pieces = generateProceduralTrack(Date.now());
+                      if (isOnline) {
+                        onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'load_blueprint', pieces });
+                      } else {
+                        loadBlueprint(stateRef.current, pieces);
+                      }
+                      sounds.playLockIn();
+                      showToast('Generated New Track!');
+                    }}
+                  >
+                    🎲 Generate Track
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
+                    onClick={() => {
+                      saveBlueprintToStorage(stateRef.current.constructs);
+                      sounds.playLockIn();
+                      showToast('City Saved');
+                    }}
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
+                    onClick={() => {
+                      const saved = loadBlueprintFromStorage();
+                      if (saved) {
+                        loadBlueprint(stateRef.current, saved);
+                        sounds.playLockIn();
+                        showToast('Loaded Saved City');
+                      } else {
+                        showToast('No saved city yet');
+                      }
+                    }}
+                  >
+                    Load
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
+                    onClick={() => { sounds.playClick(); arenaRef.current?.frameCity(stateRef.current.constructs); }}
+                  >
+                    Frame City
+                  </button>
+                </div>
+              ) : (
+                <div className="dc-builder-row">
+                  {TOOL_TABS[activeTab].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`dc-tool-btn ${buildTool === t.id ? 'dc-tool-btn--active' : ''}`}
+                      onClick={() => { sounds.playClick(); setBuildTool(t.id); }}
+                    >
+                      <span>{t.icon}</span>
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className={`dc-tool-btn ${buildTool === 'pan' ? 'dc-tool-btn--active' : ''}`}
+                    onClick={() => { sounds.playClick(); setBuildTool('pan'); }}
+                  >
+                    ✋ Pan
+                  </button>
+                  <button
+                    type="button"
+                    className={`dc-tool-btn ${buildTool === 'erase' ? 'dc-tool-btn--active' : ''}`}
+                    onClick={() => { sounds.playClick(); setBuildTool('erase'); }}
+                  >
+                    🧹 Erase
+                  </button>
+                </div>
+              )}
+            </div>
+          </footer>
+        ) : !buildMode ? (
+          <footer className="dcplay-bottom">
+            {isLaptop ? (
+              !cleanHud && (
+                <>
+                  <canvas ref={minimapRef} width={112} height={112} className="dc-minimap" />
+                  <div className="dc-gauge">
+                    <div className="dc-gauge-top">
+                      <div>
+                        <div className="dc-speed-num">{hud.speed}</div>
+                        <div className="dc-speed-lbl">KM/H</div>
+                      </div>
+                      <svg width="46" height="28" viewBox="0 0 56 34">
+                        <path d="M 6 30 A 22 22 0 0 1 50 30" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="5" strokeLinecap="round" />
+                        <path
+                          d="M 6 30 A 22 22 0 0 1 50 30"
+                          fill="none"
+                          stroke="#38bdf8"
+                          strokeWidth="5"
+                          strokeLinecap="round"
+                          strokeDasharray={`${Math.min(1, hud.speed / 160) * 69.1} 69.1`}
+                        />
+                      </svg>
+                    </div>
+                    <div className="dc-nitro-row">
+                      <span>NITRO</span>
+                      <div className="dc-nitro-track">
+                        <div
+                          style={{
+                            width: `${hud.nitro}%`,
+                            height: '100%',
+                            background: 'linear-gradient(90deg, #06b6d4, #38bdf8)',
+                          }}
+                        />
+                      </div>
+                      <span>{hud.nitro}%</span>
+                    </div>
+                  </div>
+                </>
+              )
+            ) : (
+              <>
+                <div
+                  className="ff-joystick-zone"
+                  onPointerDown={onJoyDown}
+                  onPointerMove={onJoyMove}
+                  onPointerUp={onJoyUp}
+                  onPointerCancel={onJoyUp}
+                >
+                  <div ref={knobRef} className="ff-joystick-knob" />
+                </div>
+
+                <div className="ff-actions">
+                  <button type="button" className="ff-btn" {...bindBtn('backward')}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
+                    <span>BRAKE</span>
+                  </button>
+                  <button type="button" className="ff-btn ff-btn--nitro" {...bindBtn('boost')}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                      <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+                    </svg>
+                    <span>NITRO</span>
+                  </button>
+                  <button type="button" className="ff-btn ff-btn--fire" {...bindBtn('forward')}>
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
+                      <path d="M12 19V5M5 12l7-7 7 7" />
+                    </svg>
+                    <span>GAS</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </footer>
+        ) : null}
+
+        {showHelp && (
+          <div className="dc-help-backdrop" onClick={() => setShowHelp(false)}>
+            <div className="dc-help-modal" onClick={(e) => e.stopPropagation()}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>🎮 Controls & Shortcuts</strong>
+                <button type="button" className="dc-tab-btn" onClick={() => setShowHelp(false)}>✕ Close</button>
+              </div>
+              <div className="dc-help-grid">
+                <div>
+                  <strong style={{ color: '#fde047' }}>🚗 Drive Mode</strong><br />
+                  WASD / Arrows — Steer & Drive<br />
+                  Space / Shift — Nitro Boost<br />
+                  R — Respawn Car<br />
+                  C — Switch Camera Angle<br />
+                  B / Enter — Switch to Build<br />
+                  H — Toggle Clean View<br />
+                  F3 — FPS & Draw Calls
+                </div>
+                <div>
+                  <strong style={{ color: '#34d399' }}>🛠 Build Mode</strong><br />
+                  WASD + Q/E — Free-Fly Camera<br />
+                  Shift / Ctrl — Fast / Slow Fly<br />
+                  Right-Drag — Pan Camera<br />
+                  Middle / Alt-Drag — Orbit<br />
+                  Wheel / Alt+Wheel — Zoom / Height<br />
+                  R / Shift+R — Rotate 90° / 15°<br />
+                  1 / 2 / 3 / Home — Top / Iso / Street / Frame
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,923 @@
+/**
+ * drawCarModes.js — Infinite Space City & Stunt Sandbox Physics Engine
+ *
+ * Supports:
+ * - Freehand-drawn 3D roads, launch ramps, elevated bridges, boost strips, 360° stunt loops
+ * - Real-estate city buildings (skyscrapers, stepped towers, plazas) with solid wall collision
+ * - Interactive stunt jump rings & physics-driven smashable crate stacks
+ * - Live stunt score, airtime combos, and blueprint loading
+ */
+
+import { DRIVE_CONFIG, SIM_CONFIG } from '../config/gameConfig.js';
+import { getTerrainHeightAt } from './terrain.js';
+
+export const ASPHALT_BOOSTS = [];
+
+let nextPieceId = 1;
+
+export function createAsphaltState(playerProfile, playerPaint) {
+  return {
+    mode: 'asphalt',
+    player: {
+      carProfile: playerProfile,
+      paintId: playerPaint,
+      x: 0,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      yaw: 0,
+      pitch: 0,
+      suspPitch: 0,
+      grounded: true,
+      speed: 0,
+      nitro: 100,
+      maxNitro: 100,
+      boosting: false,
+      _lastSurfacePitch: 0,
+      _wasOnRamp: false,
+      _loopProgress: 0,
+      _activeLoopId: null,
+    },
+    constructs: [],
+    boostPads: ASPHALT_BOOSTS,
+    distance: 0,
+    topSpeed: 0,
+    stuntScore: 0,
+    airtime: 0,
+    lastStuntLabel: '',
+    time: 0,
+    driftAccum: 0,
+    race: {
+      active: false,
+      lapStartTime: 0,
+      lastLapMs: 0,
+      bestLapMs: 0,
+      passedIds: [],
+      currentSamples: [],
+      bestSamples: [],
+      sampleTimer: 0,
+    },
+  };
+}
+
+export function snapCoord(val, grid = 4) {
+  return Math.round(val / grid) * grid;
+}
+
+export function addConstructPiece(state, piece) {
+  const assignedId = piece.id != null ? piece.id : nextPieceId++;
+  if (typeof assignedId === 'number' && assignedId >= nextPieceId) {
+    nextPieceId = assignedId + 1;
+  }
+  const item = { ...piece, id: assignedId };
+  if (item.type === 'crate') {
+    item.hit = false;
+    item.vx = 0;
+    item.vy = 0;
+    item.vz = 0;
+  }
+  if (item.type === 'ring') {
+    item.cooldown = 0;
+  }
+  state.constructs.push(item);
+  return item;
+}
+
+export function getPieceFootprint(piece) {
+  const type = piece.type;
+  const base = piece.y || 0;
+  if (type === 'skyscraper') {
+    return { hw: (piece.width || 10) * 0.5, hd: (piece.depth || 10) * 0.5, h: piece.height || 34, base };
+  }
+  if (type === 'tower') {
+    return { hw: (piece.width || 9) * 0.5, hd: (piece.depth || 9) * 0.5, h: piece.height || 40, base };
+  }
+  if (type === 'plaza') return { hw: 7, hd: 7, h: 0.4, base };
+  if (type === 'park') return { hw: 8, hd: 8, h: 4.5, base };
+  if (type === 'fountain') return { hw: 6.2, hd: 6.2, h: 2.8, base };
+  if (type === 'ramp') return { hw: (piece.width || 5.5) * 0.5, hd: (piece.length || 10) * 0.5, h: piece.height || 3.4, base };
+  if (type === 'bridge') return { hw: (piece.width || 5.5) * 0.5, hd: (piece.length || 14) * 0.5, h: piece.height || 3.2, base };
+  if (type === 'tunnel') return { hw: 4.0, hd: 9.0, h: 6.1, base };
+  if (type === 'loop') return { hw: 3.5, hd: 9.5, h: 19, base };
+  if (type === 'boost') return { hw: 2.6, hd: 4.2, h: 0.3, base };
+  if (type === 'barrier') return { hw: 2.2, hd: 0.6, h: 1.0, base };
+  if (type === 'crate') return { hw: 1.5, hd: 1.5, h: 2.2, base };
+  if (type === 'streetlight') return { hw: 0.7, hd: 0.7, h: 7.5, base };
+  if (type === 'ring') return { hw: 4.0, hd: 1.2, h: 8.0, base };
+  if (type === 'startline' || type === 'checkpoint') return { hw: 4.5, hd: 1.0, h: 6.5, base };
+  if (type === 'grandstand') return { hw: 10, hd: 4.5, h: 8.5, base };
+  if (type === 'paddock') return { hw: 6, hd: 4, h: 4.2, base };
+  return { hw: 2.5, hd: 2.5, h: 2.0, base };
+}
+
+export function validatePiecePlacement(constructs, piece, { allowStack = false } = {}) {
+  if (!piece || piece.type === 'road') return { valid: true, reason: '' };
+  const fp = getPieceFootprint(piece);
+  const rA = Math.hypot(fp.hw, fp.hd) * 0.78;
+  const topA = fp.base + fp.h;
+
+  for (const c of constructs) {
+    if (c.type === 'road' || c.id === piece.id) continue;
+    if (typeof c.x !== 'number' || typeof c.z !== 'number') continue;
+    const fpB = getPieceFootprint(c);
+    const rB = Math.hypot(fpB.hw, fpB.hd) * 0.78;
+    const dist = Math.hypot((piece.x || 0) - c.x, (piece.z || 0) - c.z);
+    if (dist < (rA + rB) * 0.82) {
+      const topB = fpB.base + fpB.h;
+      const verticalOverlap = fp.base < topB - 0.25 && topA > fpB.base + 0.25;
+      if (verticalOverlap) {
+        return { valid: false, reason: `Overlaps ${c.type}` };
+      }
+      if (!allowStack && fp.base > 0.25 && Math.abs(fp.base - topB) < 0.6) {
+        return { valid: false, reason: `Enable Stack to place on ${c.type}` };
+      }
+    }
+  }
+  return { valid: true, reason: '' };
+}
+
+export function respawnCar(state) {
+  const r = state.player;
+  let spawnX = 0;
+  let spawnY = 0;
+  let spawnZ = 8;
+  let bestDist = Infinity;
+
+  for (const c of state.constructs) {
+    if (c.type === 'road' && Array.isArray(c.points) && c.points.length > 0) {
+      const pt = c.points[0];
+      const d = Math.hypot(pt.x - r.x, pt.z - r.z);
+      if (d < bestDist) {
+        bestDist = d;
+        spawnX = pt.x;
+        spawnY = (pt.y || 0.16) + 0.2;
+        spawnZ = pt.z;
+      }
+    }
+  }
+
+  r.x = spawnX;
+  r.y = spawnY;
+  r.z = spawnZ;
+  r.vx = 0;
+  r.vy = 0;
+  r.vz = 0;
+  r.speed = 0;
+  r.pitch = 0;
+  r.grounded = true;
+  r._activeLoopId = null;
+  r._loopProgress = 0;
+  r.nitro = Math.max(r.nitro, 50);
+}
+
+export function resolveCarCollision(state, opponent) {
+  if (!opponent || typeof opponent.x !== 'number' || typeof opponent.z !== 'number') return false;
+  const r = state.player;
+  const dy = Math.abs((r.y || 0) - (opponent.y || 0));
+  if (dy > 2.6) return false;
+
+  const dx = r.x - opponent.x;
+  const dz = r.z - opponent.z;
+  const dist = Math.hypot(dx, dz);
+  const minDist = DRIVE_CONFIG.carCollisionRadius * 2;
+  if (dist >= minDist || dist < 0.001) return false;
+
+  const nx = dx / dist;
+  const nz = dz / dist;
+  const overlap = minDist - dist;
+  r.x += nx * overlap * 0.55;
+  r.z += nz * overlap * 0.55;
+
+  const relVx = r.vx - (opponent.vx || 0);
+  const relVz = r.vz - (opponent.vz || 0);
+  const vn = relVx * nx + relVz * nz;
+  if (vn < 0) {
+    const impulse = -(1 + DRIVE_CONFIG.carCollisionRestitution) * vn * 0.65;
+    const capped = Math.min(18, Math.max(2, impulse));
+    r.vx += nx * capped;
+    r.vz += nz * capped;
+    return true;
+  }
+  return false;
+}
+
+export function undoConstructPiece(state) {
+  return state.constructs.pop() || null;
+}
+
+export function removeConstructNear(state, x, z, maxDist = 7) {
+  let bestIdx = -1;
+  let bestD = maxDist;
+  for (let i = state.constructs.length - 1; i >= 0; i--) {
+    const c = state.constructs[i];
+    let d = Infinity;
+    if (c.type === 'road' && Array.isArray(c.points)) {
+      for (const pt of c.points) {
+        d = Math.min(d, Math.hypot(pt.x - x, pt.z - z));
+      }
+    } else if (typeof c.x === 'number' && typeof c.z === 'number') {
+      d = Math.hypot(c.x - x, c.z - z);
+    }
+    if (d < bestD) {
+      bestD = d;
+      bestIdx = i;
+    }
+  }
+  if (bestIdx >= 0) {
+    return state.constructs.splice(bestIdx, 1)[0];
+  }
+  return null;
+}
+
+export function clearConstructs(state) {
+  state.constructs.length = 0;
+}
+
+export function loadBlueprint(state, pieces = []) {
+  clearConstructs(state);
+  for (const p of pieces) {
+    addConstructPiece(state, p);
+  }
+  // Reset player to origin facing -Z
+  const r = state.player;
+  r.x = 0;
+  r.y = 0;
+  r.z = 8;
+  r.vx = 0;
+  r.vy = 0;
+  r.vz = 0;
+  r.yaw = 0;
+  r.pitch = 0;
+  r.grounded = true;
+  r._activeLoopId = null;
+  r._loopProgress = 0;
+}
+
+function toLocal(x, z, cx, cz, yaw = 0) {
+  const dx = x - cx;
+  const dz = z - cz;
+  const cos = Math.cos(-yaw);
+  const sin = Math.sin(-yaw);
+  return { lx: dx * cos - dz * sin, lz: dx * sin + dz * cos };
+}
+
+/**
+ * Return the top stacking surface height at (x, z) so new pieces can stack on existing ones.
+ */
+export function getStackHeightAt(constructs, x, z) {
+  let topY = 0;
+  for (const c of constructs) {
+    const base = c.y || 0;
+    if (c.type === 'skyscraper' || c.type === 'tower') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const hw = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5;
+      const hd = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5;
+      if (Math.abs(lx) <= hw && Math.abs(lz) <= hd) {
+        topY = Math.max(topY, base + (c.height || (c.type === 'tower' ? 40 : 34)));
+      }
+    } else if (c.type === 'bridge') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      if (Math.abs(lx) <= (c.width || 5.5) * 0.5 && Math.abs(lz) <= (c.length || 14) * 0.5) {
+        topY = Math.max(topY, base + (c.height || 3.2));
+      }
+    } else if (c.type === 'plaza' || c.type === 'park') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const half = c.type === 'park' ? 8 : 7;
+      if (Math.abs(lx) <= half && Math.abs(lz) <= half) {
+        topY = Math.max(topY, base + 0.36);
+      }
+    } else if (c.type === 'tunnel') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      if (Math.abs(lx) <= 3.7 && Math.abs(lz) <= 9) {
+        topY = Math.max(topY, base + 6.05);
+      }
+    } else if (c.type === 'fountain') {
+      if (Math.hypot(x - c.x, z - c.z) <= 6.2) {
+        topY = Math.max(topY, base + 0.55);
+      }
+    } else if (c.type === 'barrier') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      if (Math.abs(lx) <= 2.2 && Math.abs(lz) <= 0.6) {
+        topY = Math.max(topY, base + 1.0);
+      }
+    } else if (c.type === 'crate' && !c.hit) {
+      if (Math.hypot(x - c.x, z - c.z) <= 1.6) {
+        topY = Math.max(topY, base + 2.2);
+      }
+    } else if (c.type === 'road' && Array.isArray(c.points) && c.points.length >= 2) {
+      const halfW = (c.width || 5.6) * 0.5;
+      for (let i = 0; i < c.points.length - 1; i++) {
+        const a = c.points[i];
+        const b = c.points[i + 1];
+        const abx = b.x - a.x;
+        const abz = b.z - a.z;
+        const len2 = abx * abx + abz * abz;
+        if (len2 < 0.01) continue;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / len2));
+        const dist = Math.hypot(x - (a.x + abx * t), z - (a.z + abz * t));
+        if (dist <= halfW) {
+          topY = Math.max(topY, (a.y || 0.16) + ((b.y || 0.16) - (a.y || 0.16)) * t + 0.15);
+        }
+      }
+    }
+  }
+  return topY;
+}
+
+/**
+ * Sample the highest drivable surface (y, pitch, isRamp) under world (x, z).
+ */
+export function sampleSurfaceAt(constructs, x, z, currentY = 0) {
+  let bestY = getTerrainHeightAt(x, z);
+  let bestPitch = 0;
+  let onRamp = false;
+
+  for (const c of constructs) {
+    const base = c.y || 0;
+    if (c.type === 'ramp') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const halfW = (c.width || 5.5) * 0.5;
+      const halfL = (c.length || 10) * 0.5;
+      if (Math.abs(lx) <= halfW && lz >= -halfL && lz <= halfL) {
+        const t = (halfL - lz) / (c.length || 10);
+        const sy = base + Math.max(0, Math.min(1, t)) * (c.height || 3.4);
+        if (sy <= currentY + 1.5 && sy >= bestY) {
+          bestY = sy;
+          bestPitch = Math.atan2(c.height || 3.4, c.length || 10);
+          onRamp = true;
+        }
+      }
+    } else if (c.type === 'bridge') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const halfW = (c.width || 5.5) * 0.5;
+      const halfL = (c.length || 14) * 0.5;
+      const sy = base + (c.height || 3.2);
+      if (Math.abs(lx) <= halfW && Math.abs(lz) <= halfL && sy <= currentY + 1.3 && sy >= bestY) {
+        bestY = sy;
+        bestPitch = 0;
+        onRamp = false;
+      }
+    } else if (c.type === 'plaza' || c.type === 'park') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const half = c.type === 'park' ? 8 : 7;
+      const sy = base + 0.28;
+      if (Math.abs(lx) <= half && Math.abs(lz) <= half && sy <= currentY + 1.0 && sy >= bestY) {
+        bestY = sy;
+        bestPitch = 0;
+        onRamp = false;
+      }
+    } else if (c.type === 'tunnel') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      if (Math.abs(lx) <= 3.7 && Math.abs(lz) <= 9) {
+        const roofY = base + 6.05;
+        const floorY = base + 0.25;
+        if (currentY > base + 5.0 && roofY >= bestY) {
+          bestY = roofY;
+          bestPitch = 0;
+          onRamp = false;
+        } else if (floorY <= currentY + 1.0 && floorY >= bestY) {
+          bestY = floorY;
+          bestPitch = 0;
+          onRamp = false;
+        }
+      }
+    } else if (c.type === 'skyscraper' || c.type === 'tower') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const hw = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5;
+      const hd = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5;
+      const roofY = base + (c.height || (c.type === 'tower' ? 40 : 34));
+      if (Math.abs(lx) <= hw && Math.abs(lz) <= hd && roofY <= currentY + 1.5 && roofY >= bestY) {
+        bestY = roofY;
+        bestPitch = 0;
+        onRamp = false;
+      }
+    } else if (c.type === 'road' && Array.isArray(c.points) && c.points.length >= 2) {
+      const halfW = (c.width || 5.4) * 0.5;
+      for (let i = 0; i < c.points.length - 1; i++) {
+        const a = c.points[i];
+        const b = c.points[i + 1];
+        const abx = b.x - a.x;
+        const abz = b.z - a.z;
+        const len2 = abx * abx + abz * abz;
+        if (len2 < 0.01) continue;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / len2));
+        const px = a.x + abx * t;
+        const pz = a.z + abz * t;
+        const dist = Math.hypot(x - px, z - pz);
+        if (dist <= halfW) {
+          const sy = (a.y || 0.16) + ((b.y || 0.16) - (a.y || 0.16)) * t;
+          if (sy <= currentY + 1.4 && sy >= bestY) {
+            bestY = sy;
+            bestPitch = Math.atan2((b.y || 0.16) - (a.y || 0.16), Math.sqrt(len2));
+            onRamp = false;
+          }
+        }
+      }
+    }
+  }
+
+  return { y: bestY, pitch: bestPitch, onRamp };
+}
+
+export function stepAsphaltWorld(state, input, dt = 1 / 60) {
+  const safeDt = Math.min(0.033, Math.max(0.001, dt));
+  const events = [];
+  state.time += safeDt;
+
+  const r = state.player;
+  const throttle = typeof input.moveY === 'number' && Math.abs(input.moveY) > 0.05
+    ? input.moveY
+    : (input.forward ? 1 : 0) - (input.backward ? 0.65 : 0);
+  const steer = typeof input.moveX === 'number' && Math.abs(input.moveX) > 0.05
+    ? -input.moveX
+    : (input.left ? 1 : 0) - (input.right ? 1 : 0);
+  const boost = Boolean(input.boost) && r.nitro > 4;
+  const handbrake = Boolean(input.handbrake);
+
+  r.boosting = boost;
+  if (boost) r.nitro = Math.max(0, r.nitro - DRIVE_CONFIG.nitroDrainPerSec * safeDt);
+  else r.nitro = Math.min(r.maxNitro, r.nitro + DRIVE_CONFIG.nitroRegenPerSec * safeDt);
+
+  // Active 360° Stunt Loop Traversal
+  if (r._activeLoopId !== null) {
+    const loopPiece = state.constructs.find((c) => c.id === r._activeLoopId);
+    if (loopPiece) {
+      const rad = loopPiece.radius || 9.5;
+      const spd = Math.max(18, r.speed);
+      r._loopProgress += (spd / rad) * safeDt;
+      if (r._loopProgress >= Math.PI * 2) {
+        r._activeLoopId = null;
+        r._loopProgress = 0;
+        r.y = 0.1;
+        r.pitch = 0;
+        r.grounded = true;
+        state.stuntScore += 400;
+        state.lastStuntLabel = '360° LOOP +400';
+        events.push({ type: 'loop_complete' });
+      } else {
+        const theta = r._loopProgress;
+        const fwdX = -Math.sin(loopPiece.yaw || 0);
+        const fwdZ = -Math.cos(loopPiece.yaw || 0);
+        const sideX = Math.cos(loopPiece.yaw || 0);
+        const sideZ = -Math.sin(loopPiece.yaw || 0);
+        const offset = (theta / (Math.PI * 2) - 0.5) * 4.2;
+        const forwardPos = Math.sin(theta) * rad;
+        r.x = loopPiece.x + fwdX * forwardPos + sideX * offset;
+        r.z = loopPiece.z + fwdZ * forwardPos + sideZ * offset;
+        r.y = rad * (1 - Math.cos(theta));
+        r.yaw = loopPiece.yaw || 0;
+        r.pitch = theta;
+        r.vx = fwdX * spd;
+        r.vz = fwdZ * spd;
+        r.speed = spd;
+        state.distance += r.speed * safeDt;
+        return { events };
+      }
+    } else {
+      r._activeLoopId = null;
+    }
+  }
+
+  const massFactor = Math.max(0.75, Math.min(1.35, 1100 / (r.carProfile?.stats?.massKg || 1100)));
+  const maxSpd = (DRIVE_CONFIG.baseTopSpeed + (r.carProfile?.stats?.topSpeed || 60) * DRIVE_CONFIG.profileSpeedScale) * (boost ? DRIVE_CONFIG.boostSpeedMult : 1.0);
+  const accel = DRIVE_CONFIG.baseAccel * massFactor * (boost ? DRIVE_CONFIG.boostAccelMult : 1.0);
+  const fwdX = -Math.sin(r.yaw);
+  const fwdZ = -Math.cos(r.yaw);
+
+  if (r.grounded && (Math.abs(throttle) > 0.05 || boost)) {
+    const drive = boost && Math.abs(throttle) < 0.05 ? 1 : throttle;
+    r.vx += fwdX * drive * accel * safeDt;
+    r.vz += fwdZ * drive * accel * safeDt;
+  }
+
+  const spd = Math.hypot(r.vx, r.vz);
+  const speedRatio = Math.min(1, spd / Math.max(1, maxSpd));
+  const steerSpeedScale = 1 - speedRatio * (1 - DRIVE_CONFIG.steerHighSpeedFactor);
+  const steerAuthority = r.grounded ? 1.0 : 0.35;
+  r.yaw += steer * Math.min(1, spd / 3.5) * DRIVE_CONFIG.steerBaseRate * steerSpeedScale * steerAuthority * safeDt;
+
+  if (r.grounded) {
+    const dot = r.vx * fwdX + r.vz * fwdZ;
+    const onPaved = r._onPaved !== false;
+    const weatherMult = state.weather === 'rain' ? 0.65 : 1.0;
+    const surfaceMult = onPaved ? 1.0 : 0.72;
+    const gripRate = (handbrake ? DRIVE_CONFIG.handbrakeGrip : DRIVE_CONFIG.normalGrip) * weatherMult * surfaceMult;
+    const gripAlpha = 1 - Math.exp(-gripRate * 60 * safeDt);
+    r.vx = r.vx * (1 - gripAlpha) + fwdX * dot * gripAlpha;
+    r.vz = r.vz * (1 - gripAlpha) + fwdZ * dot * gripAlpha;
+
+    const grassDrag = onPaved ? 0 : 0.45;
+    const dragRate = (Math.abs(throttle) < 0.05 && !boost ? DRIVE_CONFIG.coastDragRate : DRIVE_CONFIG.throttleDragRate) + grassDrag;
+    const dragFactor = Math.exp(-dragRate * safeDt);
+    r.vx *= dragFactor;
+    r.vz *= dragFactor;
+  }
+
+  const clamped = Math.hypot(r.vx, r.vz);
+  if (clamped > maxSpd) {
+    r.vx = (r.vx / clamped) * maxSpd;
+    r.vz = (r.vz / clamped) * maxSpd;
+  }
+  const prevSpeed = r.speed;
+  r.speed = Math.hypot(r.vx, r.vz);
+  const longAccel = (r.speed - prevSpeed) / safeDt;
+  const targetSuspPitch = r.grounded ? Math.max(-0.08, Math.min(0.08, -longAccel * 0.0022)) : 0;
+  r.suspPitch = (r.suspPitch || 0) + (targetSuspPitch - (r.suspPitch || 0)) * (1 - Math.exp(-10 * safeDt));
+  r.x += r.vx * safeDt;
+  r.z += r.vz * safeDt;
+
+  // Solid Collisions (Prevent driving below/inside buildings, ramp backs, tunnel walls, fountains & barriers)
+  for (const c of state.constructs) {
+    const base = c.y || 0;
+    if (c.type === 'skyscraper' || c.type === 'tower') {
+      const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
+      const halfW = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5 + 1.3;
+      const halfD = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5 + 1.3;
+      const top = base + (c.height || (c.type === 'tower' ? 40 : 34));
+      if (Math.abs(lx) < halfW && Math.abs(lz) < halfD && r.y >= base - 0.5 && r.y < top - 0.6) {
+        const ox = halfW - Math.abs(lx);
+        const oz = halfD - Math.abs(lz);
+        const pushX = ox < oz ? (lx > 0 ? ox : -ox) : 0;
+        const pushZ = ox < oz ? 0 : (lz > 0 ? oz : -oz);
+        const cos = Math.cos(c.yaw || 0);
+        const sin = Math.sin(c.yaw || 0);
+        r.x += pushX * cos - pushZ * sin;
+        r.z += pushX * sin + pushZ * cos;
+        r.vx *= -0.4;
+        r.vz *= -0.4;
+      }
+    } else if (c.type === 'ramp') {
+      const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
+      const halfW = (c.width || 5.5) * 0.5 + 0.9;
+      const halfL = (c.length || 10) * 0.5 + 0.9;
+      if (Math.abs(lx) < halfW && Math.abs(lz) < halfL) {
+        const t = Math.max(0, Math.min(1, (halfL - lz) / (c.length || 10)));
+        const rampY = base + t * (c.height || 3.4);
+        if (r.y + 1.2 < rampY) {
+          // Car tried to enter under/from the tall back or side of the ramp!
+          const ox = halfW - Math.abs(lx);
+          const oz = Math.abs(lz - -halfL);
+          const pushX = ox < oz ? (lx > 0 ? ox : -ox) : 0;
+          const pushZ = ox < oz ? 0 : -oz;
+          const cos = Math.cos(c.yaw || 0);
+          const sin = Math.sin(c.yaw || 0);
+          r.x += pushX * cos - pushZ * sin;
+          r.z += pushX * sin + pushZ * cos;
+          r.vx *= -0.35;
+          r.vz *= -0.35;
+        }
+      }
+    } else if (c.type === 'tunnel') {
+      const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
+      if (Math.abs(lz) < 9.5 && r.y >= base - 0.5 && r.y < base + 5.2) {
+        // Left & Right solid tunnel walls (inner clear width +/- 3.0)
+        if (Math.abs(lx) > 2.4 && Math.abs(lx) < 4.8) {
+          const pushX = lx > 0 ? (2.4 - lx) : (-2.4 - lx);
+          const cos = Math.cos(c.yaw || 0);
+          const sin = Math.sin(c.yaw || 0);
+          r.x += pushX * cos;
+          r.z += pushX * sin;
+          r.vx *= 0.6;
+          r.vz *= 0.6;
+        }
+      }
+    } else if (c.type === 'fountain') {
+      const dist = Math.hypot(r.x - c.x, r.z - c.z);
+      if (dist < 7.2 && dist > 0.01 && r.y >= base - 0.5 && r.y < base + 3.2) {
+        const push = (7.2 - dist) / dist;
+        r.x += (r.x - c.x) * push;
+        r.z += (r.z - c.z) * push;
+        r.vx *= -0.4;
+        r.vz *= -0.4;
+      }
+    } else if (c.type === 'barrier') {
+      const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
+      if (Math.abs(lx) < 2.9 && Math.abs(lz) < 1.3 && r.y >= base - 0.5 && r.y < base + 1.2) {
+        const ox = 2.9 - Math.abs(lx);
+        const oz = 1.3 - Math.abs(lz);
+        const pushX = ox < oz ? (lx > 0 ? ox : -ox) : 0;
+        const pushZ = ox < oz ? 0 : (lz > 0 ? oz : -oz);
+        const cos = Math.cos(c.yaw || 0);
+        const sin = Math.sin(c.yaw || 0);
+        r.x += pushX * cos - pushZ * sin;
+        r.z += pushX * sin + pushZ * cos;
+        r.vx *= -0.45;
+        r.vz *= -0.45;
+      }
+    } else if (c.type === 'streetlight') {
+      const dist = Math.hypot(r.x - c.x, r.z - c.z);
+      if (dist < 1.2 && dist > 0.01 && r.y >= base - 0.5 && r.y < base + 7.5) {
+        const push = (1.2 - dist) / dist;
+        r.x += (r.x - c.x) * push;
+        r.z += (r.z - c.z) * push;
+        r.vx *= -0.4;
+        r.vz *= -0.4;
+      }
+    }
+  }
+
+  // 3D Vertical & Constructed Surface Physics
+  const surf = sampleSurfaceAt(state.constructs, r.x, r.z, r.y);
+  if (r._wasOnRamp && !surf.onRamp && r.grounded && r.speed > 5) {
+    r.vy = Math.max(r.vy, r.speed * Math.sin(r._lastSurfacePitch) * 1.08);
+    r.grounded = false;
+    events.push({ type: 'ramp_launch' });
+  }
+
+  if (!r.grounded || r.y > surf.y + 0.08) {
+    r.vy -= DRIVE_CONFIG.gravity * safeDt;
+    state.airtime += safeDt;
+  }
+
+  const nextY = r.y + r.vy * safeDt;
+  const groundPitchAlpha = 1 - Math.exp(-22 * safeDt);
+  const airPitchAlpha = 1 - Math.exp(-10 * safeDt);
+  if (nextY <= surf.y + 0.02) {
+    if (!r.grounded && r.vy < -5) {
+      const pts = Math.round(state.airtime * 120);
+      if (pts >= 60) {
+        state.stuntScore += pts;
+        state.lastStuntLabel = `BIG AIR +${pts}`;
+      }
+      events.push({ type: 'land' });
+    }
+    state.airtime = 0;
+    r.y = surf.y;
+    r.vy = 0;
+    r.grounded = true;
+    r.pitch += (surf.pitch - r.pitch) * groundPitchAlpha;
+  } else {
+    r.y = nextY;
+    r.grounded = false;
+    const airPitch = Math.max(-0.55, Math.min(0.55, r.vy / Math.max(12, r.speed)));
+    r.pitch += (airPitch - r.pitch) * airPitchAlpha;
+  }
+
+  // Kill-plane & out-of-bounds safety
+  if (r.y < SIM_CONFIG.killPlaneY || Math.abs(r.x) > SIM_CONFIG.worldBounds || Math.abs(r.z) > SIM_CONFIG.worldBounds) {
+    respawnCar(state);
+    events.push({ type: 'respawn' });
+  }
+
+  r._wasOnRamp = surf.onRamp;
+  r._lastSurfacePitch = surf.pitch;
+  r._onPaved = surf.y > 0.05 || surf.onRamp;
+
+  state.distance += r.speed * safeDt;
+  state.topSpeed = Math.max(state.topSpeed, Math.round(r.speed * 4.5));
+
+  // Interactive Stunt Loops, Boost Strips, Jump Rings & Smashable Crates
+  for (const c of state.constructs) {
+    if (c.type === 'boost' && Math.hypot(r.x - c.x, r.z - c.z) < 3.8 && Math.abs(r.y - (c.y || 0)) < 1.5) {
+      r.nitro = r.maxNitro;
+      r.vx += fwdX * 9;
+      r.vz += fwdZ * 9;
+      events.push({ type: 'boost_pad' });
+    } else if (c.type === 'loop' && r.grounded && r.speed > 13 && Math.hypot(r.x - c.x, r.z - c.z) < 4.5) {
+      r._activeLoopId = c.id;
+      r._loopProgress = 0.05;
+      events.push({ type: 'loop_enter' });
+    } else if (c.type === 'ring') {
+      if (c.cooldown > 0) c.cooldown -= safeDt;
+      else if (Math.hypot(r.x - c.x, r.z - c.z) < 4.2 && Math.abs(r.y - (c.y || 5.5)) < 3.6) {
+        c.cooldown = 2.0;
+        r.nitro = r.maxNitro;
+        state.stuntScore += 500;
+        state.lastStuntLabel = 'SKY RING +500';
+        events.push({ type: 'ring_bonus' });
+      }
+    } else if (c.type === 'crate') {
+      if (!c.hit && Math.hypot(r.x - c.x, r.z - c.z) < 3.0 && Math.abs(r.y - (c.y || 0)) < 2.2) {
+        c.hit = true;
+        const sideJitter = ((c.id || 1) % 5 - 2) * 1.1;
+        c.vx = r.vx * 1.25 + sideJitter;
+        c.vy = 9 + Math.min(12, r.speed * 0.45);
+        c.vz = r.vz * 1.25 - sideJitter;
+        state.stuntScore += 150;
+        state.lastStuntLabel = 'SMASH +150';
+        events.push({ type: 'smash_bonus' });
+      } else if (c.hit && (c.y > 0 || c.vy > 0)) {
+        c.x += c.vx * safeDt;
+        c.z += c.vz * safeDt;
+        c.vy -= 24 * safeDt;
+        c.y = Math.max(0, (c.y || 0) + c.vy * safeDt);
+        if (c.y <= 0) {
+          const slideDamp = Math.exp(-9 * safeDt);
+          c.vx *= slideDamp;
+          c.vz *= slideDamp;
+          c.vy = 0;
+        }
+      }
+    }
+  }
+
+  // Drift combo scoring
+  if (r.grounded && r.speed > 13 && Math.abs(steer) > 0.5 && (handbrake || Math.abs(r.suspPitch || 0) > 0.01)) {
+    state.driftAccum = (state.driftAccum || 0) + safeDt;
+    if (state.driftAccum >= 0.65) {
+      state.driftAccum = 0;
+      state.stuntScore += 75;
+      state.lastStuntLabel = 'DRIFT +75';
+    }
+  } else {
+    state.driftAccum = 0;
+  }
+
+  // Race gates: Start/Finish & Checkpoints + Best-Lap Ghost recording
+  const rc = state.race;
+  if (rc) {
+    if (rc.active) {
+      rc.sampleTimer += safeDt;
+      if (rc.sampleTimer >= 0.1) {
+        rc.sampleTimer = 0;
+        rc.currentSamples.push({
+          t: (state.time - rc.lapStartTime) * 1000,
+          x: r.x,
+          y: r.y,
+          z: r.z,
+          yaw: r.yaw,
+        });
+      }
+    }
+    const checkpoints = state.constructs.filter((c) => c.type === 'checkpoint');
+    for (const c of state.constructs) {
+      if (c.type === 'checkpoint' && Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 4.5) {
+        if (rc.active && !rc.passedIds.includes(c.id)) {
+          rc.passedIds.push(c.id);
+          state.lastStuntLabel = `CHECKPOINT ${rc.passedIds.length}/${checkpoints.length}`;
+          events.push({ type: 'checkpoint' });
+        }
+      } else if (c.type === 'startline' && Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 4.5) {
+        const elapsed = (state.time - rc.lapStartTime) * 1000;
+        if (!rc.active) {
+          rc.active = true;
+          rc.lapStartTime = state.time;
+          rc.passedIds = [];
+          rc.currentSamples = [];
+          rc.sampleTimer = 0;
+          state.lastStuntLabel = 'RACE STARTED!';
+          events.push({ type: 'lap_start' });
+        } else if (elapsed > 2500 && rc.passedIds.length >= checkpoints.length) {
+          rc.lastLapMs = Math.round(elapsed);
+          const isBest = rc.bestLapMs === 0 || rc.lastLapMs < rc.bestLapMs;
+          if (isBest) {
+            rc.bestLapMs = rc.lastLapMs;
+            rc.bestSamples = rc.currentSamples.slice();
+          }
+          rc.lapStartTime = state.time;
+          rc.passedIds = [];
+          rc.currentSamples = [];
+          rc.sampleTimer = 0;
+          state.stuntScore += 500;
+          state.lastStuntLabel = isBest
+            ? `NEW BEST ${(rc.bestLapMs / 1000).toFixed(2)}s!`
+            : `LAP ${(rc.lastLapMs / 1000).toFixed(2)}s`;
+          events.push({ type: 'lap_complete' });
+        }
+      }
+    }
+  }
+
+  return { events };
+}
+
+export function stepInteractiveObjects(state, safeDt) {
+  const events = [];
+  const r = state.player;
+  const fwdX = -Math.sin(r.yaw);
+  const fwdZ = -Math.cos(r.yaw);
+  state.time += safeDt;
+
+  for (const c of state.constructs) {
+    if (c.type === 'boost' && Math.hypot(r.x - c.x, r.z - c.z) < 3.8 && Math.abs(r.y - (c.y || 0)) < 1.5) {
+      r.nitro = r.maxNitro;
+      events.push({ type: 'boost_pad', fwdX, fwdZ });
+    } else if (c.type === 'ring') {
+      if (c.cooldown > 0) c.cooldown -= safeDt;
+      else if (Math.hypot(r.x - c.x, r.z - c.z) < 4.2 && Math.abs(r.y - (c.y || 5.5)) < 3.6) {
+        c.cooldown = 2.0;
+        r.nitro = r.maxNitro;
+        state.stuntScore += 500;
+        state.lastStuntLabel = 'SKY RING +500';
+        events.push({ type: 'ring_bonus' });
+      }
+    }
+  }
+
+  const rc = state.race;
+  if (rc) {
+    if (rc.active) {
+      rc.sampleTimer += safeDt;
+      if (rc.sampleTimer >= 0.1) {
+        rc.sampleTimer = 0;
+        rc.currentSamples.push({ t: (state.time - rc.lapStartTime) * 1000, x: r.x, y: r.y, z: r.z, yaw: r.yaw });
+      }
+    }
+    const checkpoints = state.constructs.filter((c) => c.type === 'checkpoint');
+    for (const c of state.constructs) {
+      if (c.type === 'checkpoint' && Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 4.5) {
+        if (rc.active && !rc.passedIds.includes(c.id)) {
+          rc.passedIds.push(c.id);
+          state.lastStuntLabel = `CHECKPOINT ${rc.passedIds.length}/${checkpoints.length}`;
+          events.push({ type: 'checkpoint' });
+        }
+      } else if (c.type === 'startline' && Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 4.5) {
+        const elapsed = (state.time - rc.lapStartTime) * 1000;
+        if (!rc.active) {
+          rc.active = true;
+          rc.lapStartTime = state.time;
+          rc.passedIds = [];
+          rc.currentSamples = [];
+          rc.sampleTimer = 0;
+          state.lastStuntLabel = 'RACE STARTED!';
+          events.push({ type: 'lap_start' });
+        } else if (elapsed > 2500 && rc.passedIds.length >= checkpoints.length) {
+          rc.lastLapMs = Math.round(elapsed);
+          const isBest = rc.bestLapMs === 0 || rc.lastLapMs < rc.bestLapMs;
+          if (isBest) {
+            rc.bestLapMs = rc.lastLapMs;
+            rc.bestSamples = rc.currentSamples.slice();
+          }
+          rc.lapStartTime = state.time;
+          rc.passedIds = [];
+          rc.currentSamples = [];
+          rc.sampleTimer = 0;
+          state.stuntScore += 500;
+          state.lastStuntLabel = isBest
+            ? `NEW BEST ${(rc.bestLapMs / 1000).toFixed(2)}s!`
+            : `LAP ${(rc.lastLapMs / 1000).toFixed(2)}s`;
+          events.push({ type: 'lap_complete' });
+        }
+      }
+    }
+  }
+  return events;
+}
+
+export function sampleGhostPose(race, worldTime) {
+  if (!race?.active || !race.bestSamples || race.bestSamples.length < 2) return null;
+  const elapsedMs = (worldTime - race.lapStartTime) * 1000;
+  const samples = race.bestSamples;
+  for (let i = 0; i < samples.length - 1; i++) {
+    const a = samples[i];
+    const b = samples[i + 1];
+    if (elapsedMs >= a.t && elapsedMs <= b.t) {
+      const alpha = (elapsedMs - a.t) / Math.max(1, b.t - a.t);
+      return {
+        x: a.x + (b.x - a.x) * alpha,
+        y: a.y + (b.y - a.y) * alpha,
+        z: a.z + (b.z - a.z) * alpha,
+        yaw: a.yaw + (b.yaw - a.yaw) * alpha,
+      };
+    }
+  }
+  return null;
+}
+
+export function generateProceduralTrack(seed = Date.now()) {
+  let s = Math.abs(seed | 0) || 1;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) | 0;
+    return ((s >>> 0) % 10000) / 10000;
+  };
+
+  const pieces = [];
+  const roadPts = [];
+  const count = 14;
+  const baseR = 46 + rand() * 18;
+  for (let i = 0; i <= count; i++) {
+    const a = (i / count) * Math.PI * 2;
+    const rad = baseR + Math.sin(a * 3 + rand() * 0.4) * 14;
+    roadPts.push({
+      x: Number((Math.cos(a) * rad).toFixed(1)),
+      y: 0.16,
+      z: Number((Math.sin(a) * rad - baseR).toFixed(1)),
+    });
+  }
+  pieces.push({ type: 'road', width: 6.4, points: roadPts });
+
+  // Place boost pad, ramp, sky ring, and city skyline around the circuit
+  pieces.push({ type: 'boost', x: Number((baseR * 0.85).toFixed(1)), y: 0, z: Number((-baseR).toFixed(1)), yaw: 0 });
+  pieces.push({ type: 'ramp', x: 0, y: 0, z: Number((-baseR * 2.0).toFixed(1)), yaw: Math.PI * 0.5, width: 6, length: 10, height: 3.6 });
+  pieces.push({ type: 'ring', x: -12, y: 6.2, z: Number((-baseR * 2.0).toFixed(1)), yaw: Math.PI * 0.5 });
+  pieces.push({ type: 'fountain', x: 0, y: 0, z: Number((-baseR).toFixed(1)), yaw: 0 });
+
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + 0.3;
+    const rOut = baseR + 24 + rand() * 14;
+    const bx = Math.cos(a) * rOut;
+    const bz = Math.sin(a) * rOut - baseR;
+    const kind = i % 3 === 0 ? 'tower' : i % 3 === 1 ? 'skyscraper' : 'park';
+    pieces.push({
+      type: kind,
+      x: Number(bx.toFixed(1)),
+      y: 0,
+      z: Number(bz.toFixed(1)),
+      yaw: Number((rand() * Math.PI).toFixed(2)),
+      ...(kind === 'skyscraper' || kind === 'tower' ? { height: Math.round(28 + rand() * 20) } : {}),
+    });
+  }
+  return pieces;
+}

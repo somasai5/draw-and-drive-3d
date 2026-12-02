@@ -1,0 +1,363 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  CAR_PAINTS,
+  STARTER_STROKES,
+  buildCarProfileFromStroke,
+} from '../utils/drawCarGeometry';
+import { DrawCarGarage3D } from '../utils/drawCar3D';
+import DrawCarPlayScreen from './DrawCarPlayScreen';
+import { sounds } from '../utils/audio';
+import { triggerHaptic } from '../utils/roomLinks';
+import './DrawCarScreen.css';
+
+export default function DrawCarScreen({
+  playerName = 'You',
+  opponentName = '🤖 CYBER BOT',
+  isHost = true,
+  isOnline = false,
+  packetListenerRef = null,
+  onSendPacket = null,
+  onBackToHub,
+}) {
+  const [stroke, setStroke] = useState(() => STARTER_STROKES.coupe);
+  const [prevStroke, setPrevStroke] = useState(() => STARTER_STROKES.coupe);
+  const [showGuide, setShowGuide] = useState(true);
+  const [paintId, setPaintId] = useState('cobalt');
+  const [carProfile, setCarProfile] = useState(() => buildCarProfileFromStroke(STARTER_STROKES.coupe));
+  const [playMode, setPlayMode] = useState(null); // null | 'asphalt' | 'robots'
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const padRef = useRef(null);
+  const drawingRef = useRef(false);
+  const liveStrokeRef = useRef([]);
+  const stage3DRef = useRef(null);
+  const garage3DRef = useRef(null);
+  const orbitRef = useRef({ active: false, x: 0 });
+
+  // Draw 2D Blueprint Pad
+  const renderPad = (pts) => {
+    const canvas = padRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height)) {
+      canvas.width = Math.max(200, Math.floor(rect.width));
+      canvas.height = Math.max(160, Math.floor(rect.height));
+    }
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle blueprint grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.1)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x < w; x += 28) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+    }
+    for (let y = 0; y < h; y += 28) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+
+    // Ground & Wheel axle guide
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.32)';
+    ctx.setLineDash([6, 6]);
+    ctx.beginPath();
+    ctx.moveTo(w * 0.1, h * 0.68);
+    ctx.lineTo(w * 0.9, h * 0.68);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Faint car silhouette template guide when enabled
+    if (showGuide) {
+      const guide = STARTER_STROKES.coupe;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.moveTo(guide[0].x * w, guide[0].y * h);
+      for (let i = 1; i < guide.length; i++) {
+        ctx.lineTo(guide[i].x * w, guide[i].y * h);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (pts.length > 1) {
+      ctx.save();
+      ctx.shadowColor = '#38bdf8';
+      ctx.shadowBlur = 14;
+      ctx.strokeStyle = '#7dd3fc';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.2)';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x * w, pts[0].y * h);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x * w, pts[i].y * h);
+      }
+      if (!drawingRef.current) ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
+
+  useEffect(() => {
+    if (!playMode) renderPad(stroke);
+  }, [stroke, playMode, showGuide]);
+
+  useEffect(() => {
+    if (playMode || !stage3DRef.current) return undefined;
+    const g3d = new DrawCarGarage3D(stage3DRef.current);
+    g3d.setCar(carProfile, paintId);
+    garage3DRef.current = g3d;
+
+    const onResize = () => {
+      g3d.resize();
+      renderPad(stroke);
+    };
+    window.addEventListener('resize', onResize);
+
+    let rafId = 0;
+    const loop = () => {
+      rafId = requestAnimationFrame(loop);
+      g3d.render();
+    };
+    rafId = requestAnimationFrame(loop);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+      g3d.dispose();
+      garage3DRef.current = null;
+    };
+  }, [playMode]);
+
+  useEffect(() => {
+    if (!playMode) {
+      garage3DRef.current?.setCar(carProfile, paintId);
+    }
+  }, [carProfile, paintId, playMode]);
+
+  const getPadPoint = (e) => {
+    const rect = padRef.current.getBoundingClientRect();
+    return {
+      x: Math.max(0.02, Math.min(0.98, (e.clientX - rect.left) / rect.width)),
+      y: Math.max(0.04, Math.min(0.94, (e.clientY - rect.top) / rect.height)),
+    };
+  };
+
+  const onPadDown = (e) => {
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    drawingRef.current = true;
+    setErrorMsg('');
+    const pt = getPadPoint(e);
+    liveStrokeRef.current = [pt];
+    renderPad(liveStrokeRef.current);
+  };
+
+  const onPadMove = (e) => {
+    if (!drawingRef.current) return;
+    const pt = getPadPoint(e);
+    const prev = liveStrokeRef.current[liveStrokeRef.current.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.015) {
+      liveStrokeRef.current.push(pt);
+      renderPad(liveStrokeRef.current);
+    }
+  };
+
+  const onPadUp = () => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    const pts = liveStrokeRef.current;
+    const built = buildCarProfileFromStroke(pts);
+    if (built.valid) {
+      sounds.playLockIn();
+      triggerHaptic(12);
+      setPrevStroke(stroke);
+      setStroke(pts);
+      setCarProfile(built);
+      setErrorMsg('');
+    } else {
+      setErrorMsg(built.reason);
+      renderPad(stroke);
+    }
+  };
+
+  if (playMode && carProfile.valid) {
+    return (
+      <DrawCarPlayScreen
+        mode={playMode}
+        carProfile={carProfile}
+        paintId={paintId}
+        playerName={playerName}
+        opponentName={opponentName}
+        isHost={isHost}
+        isOnline={isOnline}
+        packetListenerRef={packetListenerRef}
+        onSendPacket={onSendPacket}
+        onBackToDraw={() => setPlayMode(null)}
+      />
+    );
+  }
+
+  return (
+    <div className="drawcar-shell">
+      <header className="drawcar-header">
+        <div className="drawcar-group">
+          <button
+            type="button"
+            className="drawcar-pill"
+            onClick={() => {
+              sounds.playClick();
+              onBackToHub?.();
+            }}
+          >
+            ← Hub
+          </button>
+          <button
+            type="button"
+            className="drawcar-pill"
+            onClick={() => {
+              sounds.playClick();
+              setStroke(STARTER_STROKES.coupe);
+              setCarProfile(buildCarProfileFromStroke(STARTER_STROKES.coupe));
+              setErrorMsg('');
+            }}
+          >
+            🏎️ Coupe
+          </button>
+          <button
+            type="button"
+            className="drawcar-pill"
+            onClick={() => {
+              sounds.playClick();
+              setStroke(STARTER_STROKES.truck);
+              setCarProfile(buildCarProfileFromStroke(STARTER_STROKES.truck));
+              setErrorMsg('');
+            }}
+          >
+            🚙 Truck
+          </button>
+        </div>
+
+        <div className="drawcar-group">
+          <div className="drawcar-pill" style={{ gap: 8 }}>
+            {CAR_PAINTS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`drawcar-paint ${paintId === p.id ? 'is-selected' : ''}`}
+                style={{ background: p.hex }}
+                onClick={() => {
+                  sounds.playClick();
+                  setPaintId(p.id);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      </header>
+
+      <div className="drawcar-workspace">
+        {/* Left: Freehand Draw Pad */}
+        <div className="drawcar-pane">
+          <div className="drawcar-pane-label">
+            ✏️ Draw any car shape here (front faces right →)
+          </div>
+          <canvas
+            ref={padRef}
+            className="drawcar-pad-canvas"
+            onPointerDown={onPadDown}
+            onPointerMove={onPadMove}
+            onPointerUp={onPadUp}
+            onPointerCancel={onPadUp}
+          />
+          {errorMsg && (
+            <div className="drawcar-stats-chip" style={{ borderColor: '#ef4444', color: '#fecaca' }}>
+              {errorMsg}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Live 3D Extruded Turntable */}
+        <div
+          className="drawcar-pane"
+          onPointerDown={(e) => { orbitRef.current = { active: true, x: e.clientX }; }}
+          onPointerMove={(e) => {
+            if (!orbitRef.current.active) return;
+            garage3DRef.current?.orbitBy(-(e.clientX - orbitRef.current.x) * 0.01);
+            orbitRef.current.x = e.clientX;
+          }}
+          onPointerUp={() => { orbitRef.current.active = false; }}
+        >
+          <div ref={stage3DRef} style={{ width: '100%', height: '100%' }} />
+          <div className="drawcar-pane-label">✨ Live 3D Car Preview (drag to spin)</div>
+          {carProfile.valid && (
+            <div className="drawcar-stats-chip">
+              <span>⚡ Speed: {carProfile.stats.topSpeed}</span>
+              <span>🛡️ Armor: {carProfile.stats.armor}</span>
+              <span>⚖️ {carProfile.stats.massKg} kg</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <footer className="drawcar-footer">
+        <div className="drawcar-group">
+          <button
+            type="button"
+            className="drawcar-pill"
+            onClick={() => {
+              sounds.playClick();
+              liveStrokeRef.current = [];
+              renderPad([]);
+              setErrorMsg('Draw a closed car shape from left to right!');
+            }}
+          >
+            🧽 Clear Pad
+          </button>
+          <button
+            type="button"
+            className="drawcar-pill"
+            onClick={() => {
+              sounds.playClick();
+              setShowGuide((g) => !g);
+            }}
+          >
+            {showGuide ? '📐 Guide: ON' : '📐 Guide: OFF'}
+          </button>
+          <button
+            type="button"
+            className="drawcar-pill"
+            onClick={() => {
+              sounds.playClick();
+              setStroke(prevStroke);
+              setCarProfile(buildCarProfileFromStroke(prevStroke));
+              setErrorMsg('');
+            }}
+          >
+            ↩ Revert
+          </button>
+        </div>
+
+        <div className="drawcar-group">
+          <button
+            type="button"
+            className="drawcar-cta"
+            disabled={!carProfile.valid}
+            onClick={() => {
+              sounds.playLockIn();
+              setPlayMode('asphalt');
+            }}
+          >
+            🏁 DRIVE & BUILD CITY
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
+}
