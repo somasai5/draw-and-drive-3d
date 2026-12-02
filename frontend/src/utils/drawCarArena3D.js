@@ -882,15 +882,47 @@ export class DrawCarArena3D {
     this.curbTex = createRacingCurbTexture();
     this.startSignTex = createGateSignTexture('START / FINISH', '#38bdf8');
     this.checkpointSignTex = createGateSignTexture('CHECKPOINT', '#f59e0b');
+    const asphaltMat = new THREE.MeshStandardMaterial({
+      map: this.pbrSets.asphalt.map,
+      normalMap: this.pbrSets.asphalt.normalMap,
+      normalScale: new THREE.Vector2(1.15, 1.15),
+      roughnessMap: this.pbrSets.asphalt.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    asphaltMat.userData.uWetness = { value: 0 };
+    asphaltMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWetness = asphaltMat.userData.uWetness;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vRoadWorldPos;')
+        .replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\nvRoadWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uWetness;\nvarying vec3 vRoadWorldPos;')
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float puddleNoise = sin(vRoadWorldPos.x * 0.17) * cos(vRoadWorldPos.z * 0.19) + 0.5 * sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.37);
+          float puddleMask = smoothstep(0.15, 0.75, puddleNoise) * uWetness;
+          roughnessFactor = mix(roughnessFactor, 0.05, puddleMask);`
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float laneWear = exp(-pow((vMapUv.x - 0.28) * 7.0, 2.0)) + exp(-pow((vMapUv.x - 0.72) * 7.0, 2.0));
+          diffuseColor.rgb *= (1.0 - clamp(laneWear, 0.0, 1.0) * 0.16);
+          float puddleDark = smoothstep(0.15, 0.75, sin(vRoadWorldPos.x * 0.17) * cos(vRoadWorldPos.z * 0.19) + 0.5 * sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.37)) * uWetness;
+          diffuseColor.rgb *= (1.0 - puddleDark * 0.35);`
+        );
+    };
+
     this.constructMats = {
-      asphalt: new THREE.MeshStandardMaterial({
-        map: this.pbrSets.asphalt.map,
-        normalMap: this.pbrSets.asphalt.normalMap,
-        normalScale: new THREE.Vector2(1.15, 1.15),
-        roughnessMap: this.pbrSets.asphalt.roughnessMap,
-        roughness: 0.92,
-        metalness: 0.06,
-      }),
+      asphalt: asphaltMat,
       steel: new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.26, metalness: 0.88 }),
       concrete: new THREE.MeshStandardMaterial({
         map: this.pbrSets.concrete.map,
@@ -1031,6 +1063,7 @@ export class DrawCarArena3D {
     if (this.horizonRing?.material) this.gfx.setupMaterial(this.horizonRing.material);
     if (this.harborWater?.material) this.gfx.setupMaterial(this.harborWater.material);
     if (this.panelBGroup) this.gfx.setupObject(this.panelBGroup);
+    if (this.distantSkyline) this.gfx.setupObject(this.distantSkyline);
     if (this.trafficCars) this.trafficCars.forEach((t) => this.gfx.setupObject(t.mesh));
     this.setTimeOfDay('noon');
     this._setupCloudsAndNightSky();
@@ -1416,6 +1449,11 @@ export class DrawCarArena3D {
     this.headLight.intensity = tod.headlightIntensity;
     this.constructMats.glassBuilding.emissiveIntensity = tod.windowEmissive;
     this.constructMats.warmLamp.emissiveIntensity = tod.lampEmissive;
+    // Pulse boost pad & arch cyan emissive strips
+    if (this.constructMats?.cyanStrip) {
+      this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
+    }
+
     if (this.cloudMat) {
       this.cloudMat.uniforms.uColor.value.set(tod.cloudTint || '#ffffff');
       this.cloudMat.uniforms.uOpacity.value = tod.cloudOpacity ?? 0.45;
@@ -1435,10 +1473,17 @@ export class DrawCarArena3D {
     const isOvercast = weather === 'overcast' || isRain;
     const isFog = weather === 'fog';
 
-    this.constructMats.asphalt.roughness = isRain ? 0.16 : 0.92;
-    this.constructMats.asphalt.metalness = isRain ? 0.28 : 0.06;
+    this.constructMats.asphalt.roughness = isRain ? 0.35 : 0.92;
+    this.constructMats.asphalt.metalness = isRain ? 0.22 : 0.06;
     this.constructMats.asphalt.envMapIntensity = isRain ? 2.2 : 1.0;
-    this.constructMats.asphalt.needsUpdate = true;
+    if (this.constructMats.asphalt.userData?.uWetness) {
+      this.constructMats.asphalt.userData.uWetness.value = isRain ? 1.0 : 0.0;
+    }
+
+    // Pulse boost pad & arch cyan emissive strips
+    if (this.constructMats?.cyanStrip) {
+      this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
+    }
 
     if (this.cloudMat) {
       this.cloudMat.uniforms.uCoverage.value = isOvercast ? 0.34 : 0.5;
@@ -1933,6 +1978,11 @@ export class DrawCarArena3D {
         b.mesh.position.y = 0.05 + Math.sin(t * 2.2) * 0.12;
         b.mesh.position.x = b.baseX + Math.sin(t * 0.35) * 18;
       }
+    }
+
+    // Pulse boost pad & arch cyan emissive strips
+    if (this.constructMats?.cyanStrip) {
+      this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
     }
 
     if (this.cloudMat) {
