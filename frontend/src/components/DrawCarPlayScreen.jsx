@@ -117,6 +117,8 @@ export default function DrawCarPlayScreen({
   const knobRef = useRef(null);
   const joyDragRef = useRef({ active: false, cx: 0, cy: 0 });
   const buildModeRef = useRef(false);
+  const photoModeRef = useRef(false);
+  const photoDragRef = useRef({ active: false, lx: 0, ly: 0 });
   const buildToolRef = useRef('road');
   const buildHeightRef = useRef(0);
   const yawStepRef = useRef(0);
@@ -128,6 +130,8 @@ export default function DrawCarPlayScreen({
   const flyKeysRef = useRef({ w: false, s: false, a: false, d: false, q: false, e: false, shift: false, ctrl: false });
 
   const [buildMode, setBuildMode] = useState(false);
+  const [photoMode, setPhotoMode] = useState(false);
+  const [photoFov, setPhotoFov] = useState(50);
   const [activeTab, setActiveTab] = useState('roads');
   const [buildTool, setBuildTool] = useState('road');
   const [buildHeight, setBuildHeight] = useState(0);
@@ -172,6 +176,10 @@ export default function DrawCarPlayScreen({
     buildModeRef.current = buildMode;
     if (!buildMode) arenaRef.current?.setGhostPreview(null);
   }, [buildMode]);
+
+  useEffect(() => {
+    photoModeRef.current = photoMode;
+  }, [photoMode]);
 
   useEffect(() => {
     buildToolRef.current = buildTool;
@@ -222,7 +230,13 @@ export default function DrawCarPlayScreen({
       showToast(`Physics Debug: ${debugPhysicsRef.current ? 'ON' : 'OFF'}`);
       return;
     }
+    if (k === 'p') {
+      setPhotoMode((pm) => !pm);
+      setShowSettings(false);
+      return;
+    }
     if (k === 'b' || e.key === 'Enter') {
+      setPhotoMode(false);
       setBuildMode((m) => !m);
       return;
     }
@@ -237,7 +251,9 @@ export default function DrawCarPlayScreen({
       return;
     }
     if (k === 'r') {
-      if (buildModeRef.current) {
+      if (photoModeRef.current) {
+        sounds.stopCarAudio();
+      } else if (buildModeRef.current) {
         setYawDeg((d) => (d + (e.shiftKey ? 15 : 90)) % 360);
       } else {
         respawnCar(stateRef.current);
@@ -365,7 +381,9 @@ export default function DrawCarPlayScreen({
       lastTime = now;
       const st = stateRef.current;
 
-      if (buildModeRef.current) {
+      if (photoModeRef.current) {
+        sounds.stopCarAudio();
+      } else if (buildModeRef.current) {
         sounds.stopCarAudio();
         const fk = flyKeysRef.current;
         const fwd = (fk.w ? 1 : 0) - (fk.s ? 1 : 0);
@@ -390,8 +408,12 @@ export default function DrawCarPlayScreen({
           for (const ev of events) {
             if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
               sounds.playLockIn();
+              if (ev.type === 'ramp_launch' || ev.type === 'loop_complete') arena.triggerShake(0.28);
             } else if (ev.type === 'smash_bonus' || ev.type === 'checkpoint' || ev.type === 'lap_start') {
               sounds.playClick();
+              if (ev.type === 'smash_bonus') arena.triggerShake(0.24);
+            } else if (ev.type === 'land') {
+              arena.triggerShake(0.32);
             }
           }
           accumulator -= SIM_CONFIG.fixedDt;
@@ -515,8 +537,8 @@ export default function DrawCarPlayScreen({
       }
 
       const debugBuffers = debugPhysicsRef.current && rapierRef.current ? rapierRef.current.getDebugBuffers() : null;
-      arena.renderState(st, { buildMode: buildModeRef.current, opponent: oppRef.current, dt: rawDt, debugBuffers });
-      if (!buildModeRef.current) {
+      arena.renderState(st, { buildMode: buildModeRef.current, photoMode: photoModeRef.current, opponent: oppRef.current, dt: rawDt, debugBuffers });
+      if (!buildModeRef.current && !photoModeRef.current) {
         sounds.updateCarAudio({ speed: st.player.speed, boosting: st.player.boosting, active: true });
       }
     };
@@ -551,6 +573,11 @@ export default function DrawCarPlayScreen({
   };
 
   const onCanvasPointerDown = (e) => {
+    if (photoMode && arenaRef.current) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      photoDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
+      return;
+    }
     if (!buildMode || !arenaRef.current) return;
     const tool = buildToolRef.current;
 
@@ -606,6 +633,14 @@ export default function DrawCarPlayScreen({
   };
 
   const onCanvasPointerMove = (e) => {
+    if (photoMode && photoDragRef.current.active && arenaRef.current) {
+      const dx = e.clientX - photoDragRef.current.lx;
+      const dy = e.clientY - photoDragRef.current.ly;
+      photoDragRef.current.lx = e.clientX;
+      photoDragRef.current.ly = e.clientY;
+      arenaRef.current.orbitPhotoCamera(-dx * 0.008, dy * 0.006);
+      return;
+    }
     if (!buildMode || !arenaRef.current) return;
     if (panDragRef.current.active) {
       const dx = e.clientX - panDragRef.current.lx;
@@ -643,6 +678,7 @@ export default function DrawCarPlayScreen({
   };
 
   const onCanvasPointerUp = () => {
+    photoDragRef.current.active = false;
     panDragRef.current.active = false;
     if (!drawingRef.current) return;
     drawingRef.current = false;
@@ -661,6 +697,10 @@ export default function DrawCarPlayScreen({
   };
 
   const onCanvasWheel = (e) => {
+    if (photoMode && arenaRef.current) {
+      arenaRef.current.zoomPhotoCamera(e.deltaY > 0 ? 0.1 : -0.1);
+      return;
+    }
     if (!buildMode || !arenaRef.current) return;
     if (e.altKey) {
       const step = e.deltaY > 0 ? -0.5 : 0.5;
@@ -938,10 +978,20 @@ export default function DrawCarPlayScreen({
                         className="dc-pop-action"
                         onClick={() => {
                           setShowSettings(false);
+                          setPhotoMode(true);
+                        }}
+                      >
+                        📷 Photo (P)
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          setShowSettings(false);
                           setShowHelp(true);
                         }}
                       >
-                        ? Shortcuts
+                        ? Keys
                       </button>
                     </div>
                   </div>
@@ -972,7 +1022,55 @@ export default function DrawCarPlayScreen({
           <div className="dc-stunt-banner">{hud.lastStuntLabel}</div>
         )}
 
-        {buildMode && !cleanHud ? (
+        {photoMode ? (
+          <footer className="dc-builder-wrap">
+            <div className="dc-builder-dock">
+              <div className="dc-builder-row">
+                <span style={{ fontSize: '0.74rem', color: '#bae6fd', fontWeight: 700, padding: '0 6px' }}>
+                  📷 Photo Mode (Drag Orbit · Scroll Zoom)
+                </span>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#cbd5e1' }}>
+                  FOV {photoFov}°
+                  <input
+                    type="range"
+                    min="28"
+                    max="95"
+                    value={photoFov}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      setPhotoFov(v);
+                      if (arenaRef.current) arenaRef.current.photoCam.fov = v;
+                    }}
+                    style={{ width: 80 }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="dc-drive-cta"
+                  onClick={() => {
+                    const url = arenaRef.current?.captureScreenshot();
+                    if (url) {
+                      const a = document.createElement('a');
+                      a.href = url;
+                      a.download = `draw-and-drive-${Date.now()}.png`;
+                      a.click();
+                      showToast('Screenshot saved!');
+                    }
+                  }}
+                >
+                  📸 Save PNG
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => setPhotoMode(false)}
+                >
+                  ✕ Exit (P)
+                </button>
+              </div>
+            </div>
+          </footer>
+        ) : buildMode && !cleanHud ? (
           <footer className="dc-builder-wrap">
             {!placeStatus.valid && (
               <div className="dc-builder-hint" style={{ borderColor: 'rgba(239,68,68,0.6)', color: '#fecaca' }}>

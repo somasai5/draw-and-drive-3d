@@ -76,6 +76,7 @@ export function buildVegetationSystem({ barkMat, foliageMat, concreteMat }) {
   grassMesh.count = placedGrass;
   grassMesh.instanceMatrix.needsUpdate = true;
   if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
+  grassMesh.computeBoundingSphere();
   group.add(grassMesh);
 
   // 2) Instanced foothill trees (trunk + layered canopy) & boulders
@@ -131,6 +132,9 @@ export function buildVegetationSystem({ barkMat, foliageMat, concreteMat }) {
   crowns.instanceMatrix.needsUpdate = true;
   if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
   rocks.instanceMatrix.needsUpdate = true;
+  trunks.computeBoundingSphere();
+  crowns.computeBoundingSphere();
+  rocks.computeBoundingSphere();
 
   group.add(trunks);
   group.add(crowns);

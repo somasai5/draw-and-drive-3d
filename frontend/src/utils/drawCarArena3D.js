@@ -34,6 +34,7 @@ import { GraphicsManager } from '../graphics/GraphicsManager';
 import { createHarborWaterMaterial, createWaterNormalTexture } from '../graphics/WaterMaterial';
 import { buildProceduralCitySkyline } from '../graphics/CityBuilder';
 import { buildVegetationSystem } from '../graphics/VegetationBuilder';
+import { createFinishPass } from '../graphics/FinishPass';
 
 const SPARK_CAP = 90;
 const SKID_CAP = 160;
@@ -833,8 +834,13 @@ export class DrawCarArena3D {
     );
     this.composer.addPass(this.bloomPass);
     this.composer.addPass(new OutputPass());
+    this.finishPass = createFinishPass();
+    this.composer.addPass(this.finishPass);
     this.smaaPass = new SMAAPass(this.width, this.height);
     this.composer.addPass(this.smaaPass);
+
+    this.photoCam = { active: false, yaw: 0.6, pitch: 0.25, dist: 10, fov: 50 };
+    this.camShake = 0;
 
     this.carMesh = null;
     this.oppCarMesh = null;
@@ -1473,6 +1479,13 @@ export class DrawCarArena3D {
       this.cloudMat.uniforms.uColor.value.set(tod.cloudTint || '#ffffff');
       this.cloudMat.uniforms.uOpacity.value = tod.cloudOpacity ?? 0.45;
     }
+    if (this.finishPass) {
+      const w = this.finishPass.uniforms.uWarmth.value;
+      if (presetKey === 'sunrise' || presetKey === 'golden') w.set(1.06, 1.0, 0.92);
+      else if (presetKey === 'sunset') w.set(1.08, 0.96, 0.94);
+      else if (presetKey === 'night') w.set(0.92, 0.96, 1.08);
+      else w.set(1.0, 1.0, 1.0);
+    }
     const isNight = presetKey === 'night';
     if (this.nightStars) this.nightStars.visible = isNight;
     if (this.moonMesh) this.moonMesh.visible = isNight;
@@ -1520,6 +1533,27 @@ export class DrawCarArena3D {
   setQuality(presetKey = 'high') {
     this.qualityKey = presetKey;
     this.gfx?.setTier(presetKey);
+    if (this.finishPass) {
+      this.finishPass.enabled = presetKey !== 'low';
+    }
+  }
+
+  triggerShake(amount = 0.35) {
+    this.camShake = Math.min(0.6, Math.max(this.camShake, amount));
+  }
+
+  orbitPhotoCamera(dYaw = 0, dPitch = 0) {
+    this.photoCam.yaw += dYaw;
+    this.photoCam.pitch = Math.max(-0.05, Math.min(1.4, this.photoCam.pitch + dPitch));
+  }
+
+  zoomPhotoCamera(delta = 0) {
+    this.photoCam.dist = Math.max(3.5, Math.min(45, this.photoCam.dist * (1 + delta)));
+  }
+
+  captureScreenshot() {
+    this.composer.render();
+    return this.renderer.domElement.toDataURL('image/png');
   }
 
   getStats() {
@@ -1920,7 +1954,7 @@ export class DrawCarArena3D {
     }
   }
 
-  renderState(state, { buildMode = false, opponent = null, dt = 1 / 60, debugBuffers = null } = {}) {
+  renderState(state, { buildMode = false, photoMode = false, opponent = null, dt = 1 / 60, debugBuffers = null } = {}) {
     const safeDt = Math.min(0.1, Math.max(0.001, dt));
     const p = state.player;
     if (!this.carMesh) {
@@ -2171,11 +2205,31 @@ export class DrawCarArena3D {
     if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
 
     this.buildGrid.visible = buildMode;
-    if (buildMode) {
+    if (photoMode) {
+      const px = p.x + Math.sin(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
+      const py = p.y + 1.0 + Math.sin(this.photoCam.pitch) * this.photoCam.dist;
+      const pz = p.z + Math.cos(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
+      this.camera.position.set(px, Math.max(0.5, py), pz);
+      this.camera.lookAt(p.x, p.y + 0.9, p.z);
+      if (Math.abs(this.camera.fov - this.photoCam.fov) > 0.2) {
+        this.camera.fov = this.photoCam.fov;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (buildMode) {
       this.buildGrid.position.set(Math.round(focusX / 4) * 4, 0.04, Math.round(focusZ / 4) * 4);
     }
 
-    if (buildMode) {
+    if (photoMode) {
+      const px = p.x + Math.sin(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
+      const py = p.y + 1.0 + Math.sin(this.photoCam.pitch) * this.photoCam.dist;
+      const pz = p.z + Math.cos(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
+      this.camera.position.set(px, Math.max(0.5, py), pz);
+      this.camera.lookAt(p.x, p.y + 0.9, p.z);
+      if (Math.abs(this.camera.fov - this.photoCam.fov) > 0.2) {
+        this.camera.fov = this.photoCam.fov;
+        this.camera.updateProjectionMatrix();
+      }
+    } else if (buildMode) {
       const camY = this.buildTargetY + Math.sin(this.buildCamPitch) * this.buildDist;
       const horiz = Math.cos(this.buildCamPitch) * this.buildDist;
       const camX = this.buildTargetX + Math.sin(this.buildCamYaw) * horiz;
@@ -2222,9 +2276,19 @@ export class DrawCarArena3D {
       }
 
       this.camera.position.copy(this.camPos);
+      if (this.camShake > 0.002) {
+        this.camera.position.x += (Math.random() - 0.5) * this.camShake;
+        this.camera.position.y += (Math.random() - 0.5) * this.camShake * 0.7;
+        this.camShake *= Math.exp(-9 * safeDt);
+      }
       this.camera.lookAt(this.camLook);
       this.camRoll += (yawRate * 0.9 - this.camRoll) * (1 - Math.exp(-CAMERA_CONFIG.driveRollDamping * safeDt));
       this.camera.rotation.z += this.camRoll;
+    }
+
+    if (this.finishPass) {
+      this.finishPass.uniforms.uTime.value = state.time;
+      this.finishPass.uniforms.uSpeedRatio.value = (buildMode || photoMode) ? 0 : Math.min(1, p.speed / 36);
     }
 
     if (debugBuffers && debugBuffers.vertices?.length) {
@@ -2260,6 +2324,7 @@ export class DrawCarArena3D {
     this.composer.setSize(w, h);
     this.n8aoPass?.setSize(w, h);
     this.bloomPass.setSize(w, h);
+    this.finishPass?.setSize?.(w, h);
     this.smaaPass?.setSize(w, h);
   }
 
@@ -2313,6 +2378,7 @@ export class DrawCarArena3D {
     this.moonMesh?.geometry?.dispose();
     this.moonMesh?.material?.dispose();
     this.n8aoPass?.dispose?.();
+    this.finishPass?.dispose?.();
     this.smaaPass?.dispose?.();
     this.ghostMat?.dispose();
     Object.values(this.constructMats).forEach((m) => m.dispose());

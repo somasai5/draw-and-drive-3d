@@ -89,6 +89,9 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
   if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
   podiums.instanceMatrix.needsUpdate = true;
   crowns.instanceMatrix.needsUpdate = true;
+  bodies.computeBoundingSphere();
+  podiums.computeBoundingSphere();
+  crowns.computeBoundingSphere();
 
   group.add(podiums);
   group.add(bodies);
