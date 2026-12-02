@@ -32,6 +32,7 @@ import { CAMERA_CONFIG, QUALITY_PRESETS, TIME_OF_DAY_PRESETS } from '../config/g
 import { TERRAIN_SEGS, TERRAIN_SIZE, getTerrainHeightAt } from './terrain';
 import { GraphicsManager } from '../graphics/GraphicsManager';
 import { createHarborWaterMaterial, createWaterNormalTexture } from '../graphics/WaterMaterial';
+import { buildProceduralCitySkyline } from '../graphics/CityBuilder';
 
 const SPARK_CAP = 90;
 const SKID_CAP = 160;
@@ -1471,41 +1472,12 @@ export class DrawCarArena3D {
   }
 
   _setupDistantSkyline() {
-    const count = 110;
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mesh = new THREE.InstancedMesh(geo, this.constructMats.glassBuilding, count);
-    mesh.receiveShadow = true;
-    const dummy = new THREE.Object3D();
-
-    for (let i = 0; i < count; i++) {
-      // Deterministic placement along the far harbor bay and left hillside
-      const s1 = Math.sin(i * 12.9898) * 43758.5453;
-      const r1 = s1 - Math.floor(s1);
-      const s2 = Math.sin(i * 78.233) * 43758.5453;
-      const r2 = s2 - Math.floor(s2);
-
-      let bx, bz;
-      if (i < 75) {
-        // Far waterfront skyline wall
-        bx = -220 + (i / 75) * 420 + (r1 - 0.5) * 18;
-        bz = -165 - r2 * 95;
-      } else {
-        // Left city district behind highway
-        bx = -135 - r1 * 120;
-        bz = -130 + ((i - 75) / 35) * 230;
-      }
-      const w = 11 + r1 * 14;
-      const d = 11 + r2 * 14;
-      const h = 24 + ((i * 17) % 58) + r1 * 18;
-      dummy.position.set(bx, h * 0.5, bz);
-      dummy.scale.set(w, h, d);
-      dummy.rotation.set(0, (r1 - 0.5) * 0.25, 0);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-    this.distantSkyline = mesh;
-    this.scene.add(mesh);
+    this.distantSkyline = buildProceduralCitySkyline({
+      glassMat: this.constructMats.glassBuilding,
+      concreteMat: this.constructMats.concrete,
+      steelMat: this.constructMats.steel,
+    });
+    this.scene.add(this.distantSkyline);
   }
 
   _setupPanelBProps() {
@@ -2227,7 +2199,7 @@ export class DrawCarArena3D {
     this.curbTex?.dispose();
     this.harborWaterRight?.geometry?.dispose();
     this.harborQuayRight?.geometry?.dispose();
-    this.distantSkyline?.geometry?.dispose();
+    if (this.distantSkyline) disposeObject3D(this.distantSkyline);
     if (this.panelBGroup) disposeObject3D(this.panelBGroup);
     this.startSignTex?.dispose();
     this.checkpointSignTex?.dispose();

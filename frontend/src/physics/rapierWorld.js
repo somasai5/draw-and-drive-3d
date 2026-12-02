@@ -300,6 +300,12 @@ export class RapierVehicleWorld {
     this.world.step();
 
     const pos = this.chassisBody.translation();
+    // Apply water resistance when driving in the harbor bay
+    if ((pos.z < -122 || pos.x > 34) && pos.y < 0.8) {
+      const lv = this.chassisBody.linvel();
+      const damp = Math.exp(-2.4 * dt);
+      this.chassisBody.setLinvel({ x: lv.x * damp, y: lv.y, z: lv.z * damp }, true);
+    }
     const q = this.chassisBody.rotation();
     const newVel = this.chassisBody.linvel();
 
