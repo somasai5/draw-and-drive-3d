@@ -1465,16 +1465,6 @@ export class DrawCarArena3D {
     this.headLight.intensity = tod.headlightIntensity;
     this.constructMats.glassBuilding.emissiveIntensity = tod.windowEmissive;
     this.constructMats.warmLamp.emissiveIntensity = tod.lampEmissive;
-    // Pulse boost pad & arch cyan emissive strips
-    if (this.constructMats?.cyanStrip) {
-      this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
-    }
-
-    if (this.vegetation) {
-      this.vegetation.grassMesh.visible = this.qualityKey !== 'low';
-      this.vegetation.uWindTime.value = state.time;
-      this.vegetation.uWindStrength.value = this.weather === 'rain' ? 1.85 : 1.0;
-    }
 
     if (this.cloudMat) {
       this.cloudMat.uniforms.uColor.value.set(tod.cloudTint || '#ffffff');
@@ -1508,16 +1498,8 @@ export class DrawCarArena3D {
     if (this.constructMats.asphalt.userData?.uWetness) {
       this.constructMats.asphalt.userData.uWetness.value = isRain ? 1.0 : 0.0;
     }
-
-    // Pulse boost pad & arch cyan emissive strips
-    if (this.constructMats?.cyanStrip) {
-      this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
-    }
-
     if (this.vegetation) {
-      this.vegetation.grassMesh.visible = this.qualityKey !== 'low';
-      this.vegetation.uWindTime.value = state.time;
-      this.vegetation.uWindStrength.value = this.weather === 'rain' ? 1.85 : 1.0;
+      this.vegetation.uWindStrength.value = isRain ? 1.85 : 1.0;
     }
 
     if (this.cloudMat) {
