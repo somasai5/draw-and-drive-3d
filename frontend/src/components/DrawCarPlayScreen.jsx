@@ -132,6 +132,7 @@ export default function DrawCarPlayScreen({
   const [buildMode, setBuildMode] = useState(false);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoFov, setPhotoFov] = useState(50);
+  const [underglow, setUnderglow] = useState(true);
   const [activeTab, setActiveTab] = useState('roads');
   const [buildTool, setBuildTool] = useState('road');
   const [buildHeight, setBuildHeight] = useState(0);
@@ -179,6 +180,8 @@ export default function DrawCarPlayScreen({
 
   useEffect(() => {
     photoModeRef.current = photoMode;
+    photoDragRef.current.active = false;
+    if (photoMode) sounds.stopCarAudio();
   }, [photoMode]);
 
   useEffect(() => {
@@ -233,6 +236,10 @@ export default function DrawCarPlayScreen({
     if (k === 'p') {
       setPhotoMode((pm) => !pm);
       setShowSettings(false);
+      return;
+    }
+    if (e.key === 'Escape' && photoModeRef.current) {
+      setPhotoMode(false);
       return;
     }
     if (k === 'b' || e.key === 'Enter') {
@@ -411,9 +418,15 @@ export default function DrawCarPlayScreen({
               if (ev.type === 'ramp_launch' || ev.type === 'loop_complete') arena.triggerShake(0.28);
             } else if (ev.type === 'smash_bonus' || ev.type === 'checkpoint' || ev.type === 'lap_start') {
               sounds.playClick();
-              if (ev.type === 'smash_bonus') arena.triggerShake(0.24);
+              if (ev.type === 'smash_bonus') {
+                arena.triggerShake(0.24);
+                arena.triggerImpactVfx(st.player.x, st.player.y, st.player.z, '#fbbf24', 10);
+                sounds.playCrash(0.65);
+              }
             } else if (ev.type === 'land') {
               arena.triggerShake(0.32);
+              arena.triggerImpactVfx(st.player.x, st.player.y, st.player.z, '#fde047', 8);
+              sounds.playCrash(0.5);
             }
           }
           accumulator -= SIM_CONFIG.fixedDt;
@@ -539,7 +552,12 @@ export default function DrawCarPlayScreen({
       const debugBuffers = debugPhysicsRef.current && rapierRef.current ? rapierRef.current.getDebugBuffers() : null;
       arena.renderState(st, { buildMode: buildModeRef.current, photoMode: photoModeRef.current, opponent: oppRef.current, dt: rawDt, debugBuffers });
       if (!buildModeRef.current && !photoModeRef.current) {
-        sounds.updateCarAudio({ speed: st.player.speed, boosting: st.player.boosting, active: true });
+        const slipping = Boolean(
+          st.player.grounded &&
+          st.player.speed > 10 &&
+          (Math.abs(st.player.steer || 0) > 0.35 || inputRef.current.brake)
+        );
+        sounds.updateCarAudio({ speed: st.player.speed, boosting: st.player.boosting, active: true, slipping });
       }
     };
 
@@ -972,6 +990,18 @@ export default function DrawCarPlayScreen({
                         }}
                       >
                         ↺ Respawn
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          const next = !underglow;
+                          setUnderglow(next);
+                          arenaRef.current?.setUnderglow(next);
+                          sounds.playClick();
+                        }}
+                      >
+                        ✨ Glow: {underglow ? 'ON' : 'OFF'}
                       </button>
                       <button
                         type="button"

@@ -36,8 +36,8 @@ import { buildProceduralCitySkyline } from '../graphics/CityBuilder';
 import { buildVegetationSystem } from '../graphics/VegetationBuilder';
 import { createFinishPass } from '../graphics/FinishPass';
 
-const SPARK_CAP = 90;
-const SKID_CAP = 160;
+const SPARK_CAP = 140;
+const SKID_CAP = 360;
 
 function disposeObject3D(obj) {
   if (!obj) return;
@@ -841,6 +841,7 @@ export class DrawCarArena3D {
 
     this.photoCam = { active: false, yaw: 0.6, pitch: 0.25, dist: 10, fov: 50 };
     this.camShake = 0;
+    this.underglowEnabled = true;
 
     this.carMesh = null;
     this.oppCarMesh = null;
@@ -1542,6 +1543,26 @@ export class DrawCarArena3D {
     this.camShake = Math.min(0.6, Math.max(this.camShake, amount));
   }
 
+  setUnderglow(enabled) {
+    this.underglowEnabled = Boolean(enabled);
+  }
+
+  triggerImpactVfx(x, y, z, color = '#fbbf24', count = 10) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 2.5 + Math.random() * 5.0;
+      this._emitSpark(
+        x + (Math.random() - 0.5) * 0.8,
+        y + 0.15,
+        z + (Math.random() - 0.5) * 0.8,
+        Math.cos(a) * spd,
+        1.5 + Math.random() * 3.5,
+        Math.sin(a) * spd,
+        color
+      );
+    }
+  }
+
   orbitPhotoCamera(dYaw = 0, dPitch = 0) {
     this.photoCam.yaw += dYaw;
     this.photoCam.pitch = Math.max(-0.05, Math.min(1.4, this.photoCam.pitch + dPitch));
@@ -2154,7 +2175,7 @@ export class DrawCarArena3D {
       this.carMesh.userData.taillightMat.color.set('#f43f5e').multiplyScalar(braking ? 3.8 : 1.6);
     }
 
-    // Tire skidmarks when cornering hard or braking at speed
+    // Tire skidmarks + subtle drift smoke when cornering hard or braking at speed
     if (p.grounded && p.speed > 10 && (Math.abs(yawRate) > 0.032 || (p.suspPitch || 0) > 0.025)) {
       const rx = Math.cos(p.yaw);
       const rz = -Math.sin(p.yaw);
@@ -2162,10 +2183,26 @@ export class DrawCarArena3D {
       const bz = -Math.cos(p.yaw) * -1.1;
       this._emitSkid(p.x + bx - rx * 0.85, p.y, p.z + bz - rz * 0.85, p.yaw);
       this._emitSkid(p.x + bx + rx * 0.85, p.y, p.z + bz + rz * 0.85, p.yaw);
+      if (this.qualityKey !== 'low' && Math.random() < 0.45) {
+        const side = Math.random() < 0.5 ? -0.85 : 0.85;
+        this._emitSpark(
+          p.x + bx + rx * side,
+          p.y + 0.18,
+          p.z + bz + rz * side,
+          (Math.random() - 0.5) * 0.8,
+          0.9 + Math.random() * 0.7,
+          (Math.random() - 0.5) * 0.8,
+          '#e2e8f0'
+        );
+      }
     }
 
     this.underLight.position.set(p.x, p.y + 0.45, p.z);
-    this.underLight.intensity = this.timeOfDay === 'night' ? (p.boosting ? 2.0 : 0.9) : (p.boosting ? 1.0 : 0);
+    if (!this.underglowEnabled) {
+      this.underLight.intensity = 0;
+    } else {
+      this.underLight.intensity = this.timeOfDay === 'night' ? (p.boosting ? 2.2 : 1.15) : (p.boosting ? 1.1 : 0.4);
+    }
 
     // Tiny nitro-only exhaust sparks behind the car (no gray smoke)
     if (p.boosting && p.grounded && Math.random() < 0.35) {
@@ -2205,17 +2242,7 @@ export class DrawCarArena3D {
     if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
 
     this.buildGrid.visible = buildMode;
-    if (photoMode) {
-      const px = p.x + Math.sin(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
-      const py = p.y + 1.0 + Math.sin(this.photoCam.pitch) * this.photoCam.dist;
-      const pz = p.z + Math.cos(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
-      this.camera.position.set(px, Math.max(0.5, py), pz);
-      this.camera.lookAt(p.x, p.y + 0.9, p.z);
-      if (Math.abs(this.camera.fov - this.photoCam.fov) > 0.2) {
-        this.camera.fov = this.photoCam.fov;
-        this.camera.updateProjectionMatrix();
-      }
-    } else if (buildMode) {
+    if (buildMode && !photoMode) {
       this.buildGrid.position.set(Math.round(focusX / 4) * 4, 0.04, Math.round(focusZ / 4) * 4);
     }
 

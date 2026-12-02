@@ -994,10 +994,59 @@ class SoundSystem {
     } catch (e) {}
   }
 
-  updateCarAudio({ speed = 0, boosting = false, active = true } = {}) {
+  playCrash(intensity = 0.7) {
+    if (this.muted || this.volume <= 0) return;
+    const nowMs = performance.now();
+    if (this._lastCrashMs && nowMs - this._lastCrashMs < 160) return;
+    this._lastCrashMs = nowMs;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime;
+      const lvl = Math.max(0.2, Math.min(1, intensity)) * this.volume;
+      // Low thud
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(115, now);
+      osc.frequency.exponentialRampToValueAtTime(34, now + 0.16);
+      gain.gain.setValueAtTime(0.26 * lvl, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.19);
+      // Scrape / crunch burst
+      if (!this._noiseBuf) {
+        const len = Math.floor(this.ctx.sampleRate * 0.5);
+        this._noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = this._noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = this._noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 680;
+      bp.Q.value = 1.2;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.18 * lvl, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.15);
+    } catch (e) {}
+  }
+
+  updateCarAudio({ speed = 0, boosting = false, active = true, slipping = false } = {}) {
     if (!active || this.muted || this.volume <= 0 || !this.ctx || this.ctx.state !== 'running') {
       if (this._engGain && this.ctx) {
-        this._engGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+        const t = this.ctx.currentTime;
+        this._engGain.gain.setTargetAtTime(0, t, 0.06);
+        this._squealGain?.gain.setTargetAtTime(0, t, 0.05);
+        this._windGain?.gain.setTargetAtTime(0, t, 0.06);
       }
       return;
     }
@@ -1022,6 +1071,43 @@ class SoundSystem {
         this._engSub = sub;
         this._engFilter = filter;
         this._engGain = gain;
+
+        // Shared looping noise buffer for tire squeal & wind rush
+        if (!this._noiseBuf) {
+          const len = Math.floor(this.ctx.sampleRate * 0.5);
+          this._noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+          const ch = this._noiseBuf.getChannelData(0);
+          for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+        }
+        const squealSrc = this.ctx.createBufferSource();
+        squealSrc.buffer = this._noiseBuf;
+        squealSrc.loop = true;
+        const squealFilter = this.ctx.createBiquadFilter();
+        squealFilter.type = 'bandpass';
+        squealFilter.frequency.value = 1180;
+        squealFilter.Q.value = 7.5;
+        const squealGain = this.ctx.createGain();
+        squealGain.gain.value = 0;
+        squealSrc.connect(squealFilter);
+        squealFilter.connect(squealGain);
+        squealGain.connect(this.ctx.destination);
+        squealSrc.start();
+        this._squealGain = squealGain;
+
+        const windSrc = this.ctx.createBufferSource();
+        windSrc.buffer = this._noiseBuf;
+        windSrc.loop = true;
+        const windFilter = this.ctx.createBiquadFilter();
+        windFilter.type = 'lowpass';
+        windFilter.frequency.value = 460;
+        const windGain = this.ctx.createGain();
+        windGain.gain.value = 0;
+        windSrc.connect(windFilter);
+        windFilter.connect(windGain);
+        windGain.connect(this.ctx.destination);
+        windSrc.start();
+        this._windFilter = windFilter;
+        this._windGain = windGain;
       }
       const now = this.ctx.currentTime;
       const ratio = Math.min(1, Math.max(0, speed / 32));
@@ -1030,13 +1116,25 @@ class SoundSystem {
       this._engSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.05);
       this._engFilter.frequency.setTargetAtTime(160 + ratio * 520 + (boosting ? 300 : 0), now, 0.05);
       this._engGain.gain.setTargetAtTime((0.032 + ratio * 0.038 + (boosting ? 0.025 : 0)) * this.volume, now, 0.06);
+
+      // Tire squeal on drift/hard braking
+      const squealLvl = slipping ? Math.min(1, speed / 22) * 0.055 * this.volume : 0;
+      this._squealGain?.gain.setTargetAtTime(squealLvl, now, 0.05);
+
+      // Wind rush at high speed (> 18 m/s)
+      const windRatio = Math.max(0, (speed - 18) / 20);
+      this._windFilter?.frequency.setTargetAtTime(380 + windRatio * 620, now, 0.08);
+      this._windGain?.gain.setTargetAtTime(Math.min(1, windRatio) * 0.045 * this.volume, now, 0.08);
     } catch (e) {}
   }
 
   stopCarAudio() {
     if (this._engGain && this.ctx) {
       try {
-        this._engGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.04);
+        const t = this.ctx.currentTime;
+        this._engGain.gain.setTargetAtTime(0, t, 0.04);
+        this._squealGain?.gain.setTargetAtTime(0, t, 0.04);
+        this._windGain?.gain.setTargetAtTime(0, t, 0.04);
       } catch (e) {}
     }
   }
