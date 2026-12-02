@@ -31,6 +31,7 @@ import {
 import { CAMERA_CONFIG, QUALITY_PRESETS, TIME_OF_DAY_PRESETS } from '../config/gameConfig';
 import { TERRAIN_SEGS, TERRAIN_SIZE, getTerrainHeightAt } from './terrain';
 import { GraphicsManager } from '../graphics/GraphicsManager';
+import { createHarborWaterMaterial, createWaterNormalTexture } from '../graphics/WaterMaterial';
 
 const SPARK_CAP = 90;
 const SKID_CAP = 160;
@@ -1181,7 +1182,7 @@ export class DrawCarArena3D {
       normalMap: this.pbrSets.grass.normalMap,
       normalScale: new THREE.Vector2(0.9, 0.9),
       roughnessMap: this.pbrSets.grass.roughnessMap,
-      vertexColors: true,
+      vertexColors: false,
       roughness: 0.94,
       metalness: 0.02,
     });
@@ -1240,16 +1241,12 @@ export class DrawCarArena3D {
     this.scene.add(this.outerTerrain);
 
     this.cityPad = null;
-    // Harbor Bay Water & Concrete Seawall Quay matching the waterfront circuit
+    // Harbor Bay Water with animated normal maps, Fresnel reflection, & shoreline foam
+    this.waterNormalTex = createWaterNormalTexture();
+    const harborWaterMat = createHarborWaterMaterial(this.waterNormalTex);
     this.harborWater = new THREE.Mesh(
       new THREE.PlaneGeometry(900, 320),
-      new THREE.MeshPhysicalMaterial({
-        color: '#0e4d64',
-        roughness: 0.14,
-        metalness: 0.25,
-        clearcoat: 1.0,
-        envMapIntensity: 1.8,
-      })
+      harborWaterMat
     );
     this.harborWater.rotation.x = -Math.PI * 0.5;
     this.harborWater.position.set(-20, 0.03, -280);
@@ -2019,6 +2016,28 @@ export class DrawCarArena3D {
       }
     }
 
+    if (this.waterNormalTex && this.harborWater?.material) {
+      const isLow = this.qualityKey === 'low';
+      this.harborWater.material.userData.uQuality.value = isLow ? 0 : 1;
+      if (!isLow) {
+        this.harborWater.material.userData.uTime.value = state.time;
+        this.waterNormalTex.offset.set(state.time * 0.035, state.time * -0.022);
+      }
+    }
+
+    // Car water splash particles when driving through harbor water
+    if ((p.z < -121 || p.x > 33) && p.y < 0.6 && p.speed > 4 && Math.random() < 0.65) {
+      this._emitSpark(
+        p.x + (Math.random() - 0.5) * 1.4,
+        0.15,
+        p.z + (Math.random() - 0.5) * 1.4,
+        (Math.random() - 0.5) * 3,
+        1.8 + Math.random() * 1.6,
+        (Math.random() - 0.5) * 3,
+        '#e0f2fe'
+      );
+    }
+
     // Road-level rain splashes only (never in front of the camera)
     if (this.weather === 'rain' && Math.random() < 0.7) {
       const rx = focusX + (Math.random() - 0.5) * 34;
@@ -2216,6 +2235,7 @@ export class DrawCarArena3D {
     this.cityPad?.material?.dispose();
     this.harborWater?.geometry?.dispose();
     this.harborWater?.material?.dispose();
+    this.waterNormalTex?.dispose();
     this.harborQuay?.geometry?.dispose();
     this.pmrem?.dispose();
     this.sky?.geometry?.dispose();
