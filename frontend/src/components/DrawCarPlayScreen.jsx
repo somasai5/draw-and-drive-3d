@@ -136,12 +136,21 @@ export default function DrawCarPlayScreen({
   const [allowStack, setAllowStack] = useState(false);
   const [timeOfDay, setTimeOfDay] = useState('day');
   const [weather, setWeather] = useState('clear');
-  const [quality, setQuality] = useState('high');
+  const [quality, setQuality] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('dc_quality_tier') : null) || 'high');
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [perfStats, setPerfStats] = useState({ fps: 60, drawCalls: 0, triangles: 0 });
+  const [perfStats, setPerfStats] = useState({
+    fps: 60,
+    frameMs: 16.7,
+    drawCalls: 0,
+    triangles: 0,
+    geometries: 0,
+    textures: 0,
+    renderScale: 1,
+    tier: 'high',
+  });
   const [placeStatus, setPlaceStatus] = useState({ valid: true, reason: '' });
   const [cleanHud, setCleanHud] = useState(false);
   const [toast, setToast] = useState('');
@@ -498,11 +507,10 @@ export default function DrawCarPlayScreen({
 
       fpsFrames++;
       if (now - fpsTimer >= 500) {
-        const fps = Math.round((fpsFrames * 1000) / (now - fpsTimer));
         fpsFrames = 0;
         fpsTimer = now;
         const stats = arena.getStats();
-        setPerfStats({ fps, drawCalls: stats.drawCalls, triangles: stats.triangles });
+        setPerfStats(stats);
       }
 
       const debugBuffers = debugPhysicsRef.current && rapierRef.current ? rapierRef.current.getDebugBuffers() : null;
@@ -860,8 +868,8 @@ export default function DrawCarPlayScreen({
                     </div>
                     <div className="dc-pop-row">
                       <span className="dc-pop-lbl">Graphics</span>
-                      <div className="dc-seg">
-                        {['low', 'medium', 'high'].map((q) => (
+                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                        {['low', 'medium', 'high', 'ultra'].map((q) => (
                           <button
                             key={q}
                             type="button"
@@ -872,7 +880,7 @@ export default function DrawCarPlayScreen({
                               sounds.playClick();
                             }}
                           >
-                            {q === 'low' ? 'Low' : q === 'medium' ? 'Med' : 'High'}
+                            {q === 'low' ? 'Low' : q === 'medium' ? 'Med' : q === 'high' ? 'High' : 'Ultra'}
                           </button>
                         ))}
                       </div>
@@ -922,7 +930,7 @@ export default function DrawCarPlayScreen({
         {toast && <div className="dc-toast">{toast}</div>}
         {showStats && (
           <div className="dc-perf-badge">
-            {perfStats.fps} FPS · {perfStats.drawCalls} draws · {Math.round(perfStats.triangles / 1000)}k tris
+            {perfStats.fps} FPS ({perfStats.frameMs}ms) · {perfStats.drawCalls} draws · {Math.round(perfStats.triangles / 1000)}k tris · {perfStats.geometries}G/{perfStats.textures}T · {Math.round((perfStats.renderScale || 1) * 100)}% · {String(perfStats.tier || quality).toUpperCase()}
           </div>
         )}
         {!buildMode && !cleanHud && hud.lastStuntLabel && (

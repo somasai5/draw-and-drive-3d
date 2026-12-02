@@ -30,6 +30,7 @@ import {
 } from './drawCarCityPresets';
 import { CAMERA_CONFIG, QUALITY_PRESETS, TIME_OF_DAY_PRESETS } from '../config/gameConfig';
 import { TERRAIN_SEGS, TERRAIN_SIZE, getTerrainHeightAt } from './terrain';
+import { GraphicsManager } from '../graphics/GraphicsManager';
 
 const SPARK_CAP = 90;
 const SKID_CAP = 160;
@@ -1010,27 +1011,26 @@ export class DrawCarArena3D {
     this._setupSkidPool();
     this._setupTrafficPool();
     this.weather = 'clear';
+
+    // Initialize shared GraphicsManager (Quality Tiers, CSM shadows, Dynamic Res Scaling)
+    this.gfx = new GraphicsManager({
+      renderer: this.renderer,
+      scene: this.scene,
+      camera: this.camera,
+      bloomPass: this.bloomPass,
+      n8aoPass: this.n8aoPass,
+      smaaPass: this.smaaPass,
+      composer: this.composer,
+    });
+    Object.values(this.constructMats).forEach((m) => this.gfx.setupMaterial(m));
+    if (this.horizonRing?.material) this.gfx.setupMaterial(this.horizonRing.material);
+    if (this.harborWater?.material) this.gfx.setupMaterial(this.harborWater.material);
+    this.setTimeOfDay('day');
   }
 
   _setupLights() {
-    this.hemiLight = new THREE.HemisphereLight('#e0f2fe', '#3f5a36', 1.15);
+    this.hemiLight = new THREE.HemisphereLight('#e0f2fe', '#3f5a36', 0.5);
     this.scene.add(this.hemiLight);
-
-    this.keyLight = new THREE.DirectionalLight('#fffbeb', 2.35);
-    this.keyLight.position.set(35, 65, 28);
-    this.keyLight.castShadow = true;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
-    this.keyLight.shadow.camera.near = 5;
-    this.keyLight.shadow.camera.far = 220;
-    const d = 48;
-    this.keyLight.shadow.camera.left = -d;
-    this.keyLight.shadow.camera.right = d;
-    this.keyLight.shadow.camera.top = d;
-    this.keyLight.shadow.camera.bottom = -d;
-    this.keyLight.shadow.bias = -0.0002;
-    this.keyLight.shadow.normalBias = 0.04;
-    this.scene.add(this.keyLight);
-    this.scene.add(this.keyLight.target);
 
     this.underLight = new THREE.PointLight('#38bdf8', 0.4, 7, 2.0);
     this.underLight.position.set(0, 0.4, 0);
@@ -1198,8 +1198,10 @@ export class DrawCarArena3D {
     this.hemiLight.color.set(tod.hemiSky);
     this.hemiLight.groundColor.set(tod.hemiGround);
     this.hemiLight.intensity = tod.hemiIntensity;
-    this.keyLight.color.set(tod.sunColor);
-    this.keyLight.intensity = tod.sunIntensity;
+    if (this.gfx) {
+      const dir = this.sunVec.clone().negate().normalize();
+      this.gfx.setSunState({ direction: dir, color: tod.sunColor, intensity: tod.sunIntensity });
+    }
     this.headLight.intensity = tod.headlightIntensity;
     this.constructMats.glassBuilding.emissiveIntensity = tod.windowEmissive;
     this.constructMats.warmLamp.emissiveIntensity = tod.lampEmissive;
@@ -1219,35 +1221,22 @@ export class DrawCarArena3D {
   }
 
   setQuality(presetKey = 'high') {
-    const q = QUALITY_PRESETS[presetKey] || QUALITY_PRESETS.high;
     this.qualityKey = presetKey;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.maxPixelRatio));
-    if (this.n8aoPass) {
-      this.n8aoPass.enabled = presetKey !== 'low';
-      this.n8aoPass.configuration.halfRes = presetKey === 'medium';
-    }
-    if (this.smaaPass) {
-      this.smaaPass.enabled = presetKey !== 'low';
-    }
-    this.bloomPass.enabled = Boolean(q.bloom);
-    if (q.bloom) {
-      this.bloomPass.strength = q.bloomStrength;
-      this.bloomPass.threshold = q.bloomThreshold;
-    }
-    if (this.keyLight.shadow.mapSize.width !== q.shadowSize) {
-      this.keyLight.shadow.mapSize.set(q.shadowSize, q.shadowSize);
-      if (this.keyLight.shadow.map) {
-        this.keyLight.shadow.map.dispose();
-        this.keyLight.shadow.map = null;
-      }
-    }
+    this.gfx?.setTier(presetKey);
   }
 
   getStats() {
+    if (this.gfx) return this.gfx.getMetrics();
     const info = this.renderer?.info?.render;
     return {
+      fps: 60,
+      frameMs: 16.7,
       drawCalls: info?.calls || 0,
       triangles: info?.triangles || 0,
+      geometries: 0,
+      textures: 0,
+      renderScale: 1,
+      tier: this.qualityKey,
     };
   }
 
@@ -1729,11 +1718,8 @@ export class DrawCarArena3D {
       this.oppCarMesh.visible = false;
     }
 
-    // Lock directional shadow frustum around player/camera focus
     const focusX = buildMode ? this.buildTargetX : p.x;
     const focusZ = buildMode ? this.buildTargetZ : p.z;
-    this.keyLight.position.set(focusX + 35, (buildMode ? 0 : p.y) + 65, focusZ + 28);
-    this.keyLight.target.position.set(focusX, buildMode ? 0 : p.y, focusZ);
 
     this._syncConstructs(state.constructs || []);
     this._updateTraffic(state.constructs || [], safeDt);
@@ -1901,6 +1887,7 @@ export class DrawCarArena3D {
       this.debugLines.visible = false;
     }
 
+    this.gfx?.update(safeDt);
     this.composer.render();
   }
 
@@ -1958,6 +1945,7 @@ export class DrawCarArena3D {
     this.sparkMesh?.material?.dispose();
     this.skidMesh?.geometry?.dispose();
     this.skidMesh?.material?.dispose();
+    this.gfx?.dispose();
     this.n8aoPass?.dispose?.();
     this.smaaPass?.dispose?.();
     this.ghostMat?.dispose();
