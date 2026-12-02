@@ -1176,20 +1176,68 @@ export class DrawCarArena3D {
     hillsGeo.setAttribute('color', new THREE.BufferAttribute(hColors, 3));
     hillsGeo.computeVertexNormals();
 
-    this.horizonRing = new THREE.Mesh(
-      hillsGeo,
-      new THREE.MeshStandardMaterial({
-        map: this.pbrSets.grass.map,
-        normalMap: this.pbrSets.grass.normalMap,
-        normalScale: new THREE.Vector2(0.9, 0.9),
-        roughnessMap: this.pbrSets.grass.roughnessMap,
-        vertexColors: true,
-        roughness: 0.94,
-        metalness: 0.02,
-      })
-    );
+    const terrainMat = new THREE.MeshStandardMaterial({
+      map: this.pbrSets.grass.map,
+      normalMap: this.pbrSets.grass.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      roughnessMap: this.pbrSets.grass.roughnessMap,
+      vertexColors: true,
+      roughness: 0.94,
+      metalness: 0.02,
+    });
+
+    // Triplanar 4-layer splat shader (grass / dirt / rock / peak) + macro variation + distance anti-moiré
+    terrainMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;')
+        .replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\nvTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);'
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          float slope = 1.0 - clamp(vTerrainWorldNorm.y, 0.0, 1.0);
+          float h = vTerrainWorldPos.y;
+          float macro = 0.86 + 0.24 * sin(vTerrainWorldPos.x * 0.014) * cos(vTerrainWorldPos.z * 0.014);
+          vec3 colDirt = vec3(0.48, 0.37, 0.25);
+          vec3 colRock = vec3(0.36, 0.40, 0.46);
+          vec3 colSnow = vec3(0.86, 0.90, 0.95);
+          float dirtW = smoothstep(0.14, 0.36, slope) * (1.0 - smoothstep(18.0, 36.0, h));
+          float rockW = smoothstep(0.34, 0.58, slope) + smoothstep(22.0, 44.0, h) * 0.7;
+          rockW = clamp(rockW, 0.0, 1.0);
+          float snowW = smoothstep(50.0, 74.0, h) * (1.0 - smoothstep(0.45, 0.75, slope));
+          float camDist = length(vTerrainWorldPos - cameraPosition);
+          float detailFade = 1.0 - smoothstep(160.0, 520.0, camDist);
+          diffuseColor.rgb = mix(vec3(0.28, 0.42, 0.22), diffuseColor.rgb, 0.45 + 0.55 * detailFade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, colDirt, dirtW * 0.75);
+          diffuseColor.rgb = mix(diffuseColor.rgb, colRock, rockW);
+          diffuseColor.rgb = mix(diffuseColor.rgb, colSnow, snowW);
+          diffuseColor.rgb *= macro;`
+        );
+    };
+
+    this.horizonRing = new THREE.Mesh(hillsGeo, terrainMat);
     this.horizonRing.receiveShadow = true;
     this.scene.add(this.horizonRing);
+
+    // Outer low-LOD mountain skirt extending to 2800m so horizon never clips
+    const outerGeo = new THREE.RingGeometry(860, 1600, 48, 4);
+    outerGeo.rotateX(-Math.PI * 0.5);
+    const oPos = outerGeo.attributes.position;
+    for (let i = 0; i < oPos.count; i++) {
+      const x = oPos.getX(i);
+      const z = oPos.getZ(i);
+      oPos.setY(i, getTerrainHeightAt(x, z) - 0.5);
+    }
+    outerGeo.computeVertexNormals();
+    this.outerTerrain = new THREE.Mesh(
+      outerGeo,
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.96, metalness: 0.02 })
+    );
+    this.scene.add(this.outerTerrain);
 
     this.cityPad = null;
     // Harbor Bay Water & Concrete Seawall Quay matching the waterfront circuit
@@ -1919,15 +1967,55 @@ export class DrawCarArena3D {
     }
 
     if (this.cloudMat) {
+      this.cloudPlane.visible = this.qualityKey !== 'low';
       this.cloudMat.uniforms.uTime.value = state.time;
       this.cloudPlane.position.set(focusX, 220, focusZ);
     }
     if (this.dayNightSpeed > 0) {
       this.cyclePhase = (this.cyclePhase + safeDt * 0.012 * this.dayNightSpeed) % 1;
       const order = ['sunrise', 'noon', 'golden', 'sunset', 'night'];
-      const targetPreset = order[Math.floor(this.cyclePhase * order.length)];
-      if (targetPreset !== this.timeOfDay) {
-        this.setTimeOfDay(targetPreset);
+      const scaled = this.cyclePhase * order.length;
+      const i0 = Math.floor(scaled) % order.length;
+      const i1 = (i0 + 1) % order.length;
+      const frac = scaled - Math.floor(scaled);
+      const a = TIME_OF_DAY_PRESETS[order[i0]];
+      const b = TIME_OF_DAY_PRESETS[order[i1]];
+      if (a && b) {
+        const elev = a.elevation + (b.elevation - a.elevation) * frac;
+        const azim = a.azimuth + (b.azimuth - a.azimuth) * frac;
+        const phi = THREE.MathUtils.degToRad(90 - elev);
+        const theta = THREE.MathUtils.degToRad(azim);
+        this.sunVec.setFromSphericalCoords(1, phi, theta);
+        if (this.sky) {
+          this.sky.visible = true;
+          this.sky.material.uniforms.sunPosition.value.copy(this.sunVec);
+        }
+        this.tmpColor.set(a.fogColor).lerp(new THREE.Color(b.fogColor), frac);
+        this.scene.background = this.tmpColor.clone();
+        this.scene.fog.color.copy(this.tmpColor);
+        this.renderer.toneMappingExposure = a.exposure + (b.exposure - a.exposure) * frac;
+        this.hemiLight.intensity = a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * frac;
+        this.constructMats.glassBuilding.emissiveIntensity = a.windowEmissive + (b.windowEmissive - a.windowEmissive) * frac;
+        this.constructMats.warmLamp.emissiveIntensity = a.lampEmissive + (b.lampEmissive - a.lampEmissive) * frac;
+        this.headLight.intensity = a.headlightIntensity + (b.headlightIntensity - a.headlightIntensity) * frac;
+        if (this.gfx) {
+          this.gfx.setSunState({
+            direction: this.sunVec.clone().negate().normalize(),
+            intensity: a.sunIntensity + (b.sunIntensity - a.sunIntensity) * frac,
+          });
+        }
+        const isNightNow = elev < 0;
+        if (this.nightStars) this.nightStars.visible = isNightNow;
+        if (this.moonMesh) this.moonMesh.visible = isNightNow;
+      }
+    }
+
+    // Night storm lightning flash
+    if (this.weather === 'rain' && (this.timeOfDay === 'night' || (this.dayNightSpeed > 0 && this.sunVec.y < 0))) {
+      if (Math.random() < 0.004) this.lightningFlash = 1.0;
+      if (this.lightningFlash > 0) {
+        this.lightningFlash = Math.max(0, this.lightningFlash - safeDt * 5.0);
+        this.hemiLight.intensity = 0.65 + this.lightningFlash * 2.4;
       }
     }
 
@@ -2136,6 +2224,8 @@ export class DrawCarArena3D {
     this.floorMesh?.material?.dispose();
     this.horizonRing?.geometry?.dispose();
     this.horizonRing?.material?.dispose();
+    this.outerTerrain?.geometry?.dispose();
+    this.outerTerrain?.material?.dispose();
     this.buildGrid?.geometry?.dispose();
     if (Array.isArray(this.buildGrid?.material)) this.buildGrid.material.forEach((m) => m.dispose());
     else this.buildGrid?.material?.dispose();
