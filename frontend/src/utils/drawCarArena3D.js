@@ -786,7 +786,9 @@ export class DrawCarArena3D {
     this.buildCamYaw = 0;
     this.buildCamPitch = 0.78;
     this.driveCamMode = 'chase'; // 'chase' | 'far' | 'hood'
-    this.timeOfDay = 'day';
+    this.timeOfDay = 'noon';
+    this.dayNightSpeed = 0; // 0 = off, 1 = slow, 3 = fast
+    this.cyclePhase = 0.35; // 0..1 normalized sun cycle
     this.qualityKey = 'high';
 
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -864,7 +866,7 @@ export class DrawCarArena3D {
       hdrTex.mapping = THREE.EquirectangularReflectionMapping;
       this.hdrEquirect = hdrTex;
       this.hdrEnvRT = this.pmrem.fromEquirectangular(hdrTex);
-      if (this.timeOfDay === 'day') {
+      if (this.timeOfDay === 'noon' || this.timeOfDay === 'day') {
         this.scene.environment = this.hdrEnvRT.texture;
         this.scene.background = this.hdrEquirect;
         if (this.sky) this.sky.visible = false;
@@ -988,6 +990,7 @@ export class DrawCarArena3D {
         });
         const wrapper = new THREE.Group();
         wrapper.add(root);
+        this.gfx?.setupObject(wrapper);
         this.gltfModels[key] = wrapper;
         // Refresh existing placed pieces of this type
         for (const [id, mesh] of this.renderedIds.entries()) {
@@ -1025,7 +1028,89 @@ export class DrawCarArena3D {
     Object.values(this.constructMats).forEach((m) => this.gfx.setupMaterial(m));
     if (this.horizonRing?.material) this.gfx.setupMaterial(this.horizonRing.material);
     if (this.harborWater?.material) this.gfx.setupMaterial(this.harborWater.material);
-    this.setTimeOfDay('day');
+    if (this.panelBGroup) this.gfx.setupObject(this.panelBGroup);
+    if (this.trafficCars) this.trafficCars.forEach((t) => this.gfx.setupObject(t.mesh));
+    this.setTimeOfDay('noon');
+    this._setupCloudsAndNightSky();
+  }
+
+  _setupCloudsAndNightSky() {
+    // Drifting procedural cloud dome high overhead
+    const cloudGeo = new THREE.PlaneGeometry(1600, 1600);
+    cloudGeo.rotateX(Math.PI * 0.5);
+    this.cloudMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color('#ffffff') },
+        uOpacity: { value: 0.45 },
+        uCoverage: { value: 0.48 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uCoverage;
+        varying vec2 vUv;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+        float noise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0; float a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+          return v;
+        }
+        void main() {
+          vec2 uv = (vUv - 0.5) * 6.0 + vec2(uTime * 0.015, uTime * 0.008);
+          float n = fbm(uv);
+          float alpha = smoothstep(uCoverage, uCoverage + 0.28, n) * uOpacity;
+          float edge = 1.0 - smoothstep(0.32, 0.5, length(vUv - 0.5));
+          gl_FragColor = vec4(uColor, alpha * edge);
+        }
+      `,
+    });
+    this.cloudPlane = new THREE.Mesh(cloudGeo, this.cloudMat);
+    this.cloudPlane.position.y = 220;
+    this.scene.add(this.cloudPlane);
+
+    // High-altitude stars + moon (visible ONLY at Night, well above camera view)
+    const starCount = 240;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const th = (i * 2.39996) % (Math.PI * 2);
+      const r = 180 + (i % 7) * 55;
+      starPos[i * 3] = Math.cos(th) * r;
+      starPos[i * 3 + 1] = 160 + ((i * 19) % 140);
+      starPos[i * 3 + 2] = Math.sin(th) * r;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.nightStars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: '#e2e8f0', size: 1.4, sizeAttenuation: true, transparent: true, opacity: 0.85 })
+    );
+    this.nightStars.visible = false;
+    this.scene.add(this.nightStars);
+
+    this.moonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(14, 16, 16),
+      new THREE.MeshBasicMaterial({ color: '#e2e8f0' })
+    );
+    this.moonMesh.position.set(-280, 260, -420);
+    this.moonMesh.visible = false;
+    this.scene.add(this.moonMesh);
   }
 
   _setupLights() {
@@ -1147,7 +1232,87 @@ export class DrawCarArena3D {
     this.harborQuayRight.receiveShadow = true;
     this.scene.add(this.harborQuayRight);
 
-    this.setTimeOfDay('day');
+    this.setTimeOfDay('noon');
+    this._setupCloudsAndNightSky();
+  }
+
+  _setupCloudsAndNightSky() {
+    // Drifting procedural cloud dome high overhead
+    const cloudGeo = new THREE.PlaneGeometry(1600, 1600);
+    cloudGeo.rotateX(Math.PI * 0.5);
+    this.cloudMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color('#ffffff') },
+        uOpacity: { value: 0.45 },
+        uCoverage: { value: 0.48 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform vec3 uColor;
+        uniform float uOpacity;
+        uniform float uCoverage;
+        varying vec2 vUv;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+        float noise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        float fbm(vec2 p) {
+          float v = 0.0; float a = 0.5;
+          for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.05; a *= 0.5; }
+          return v;
+        }
+        void main() {
+          vec2 uv = (vUv - 0.5) * 6.0 + vec2(uTime * 0.015, uTime * 0.008);
+          float n = fbm(uv);
+          float alpha = smoothstep(uCoverage, uCoverage + 0.28, n) * uOpacity;
+          float edge = 1.0 - smoothstep(0.32, 0.5, length(vUv - 0.5));
+          gl_FragColor = vec4(uColor, alpha * edge);
+        }
+      `,
+    });
+    this.cloudPlane = new THREE.Mesh(cloudGeo, this.cloudMat);
+    this.cloudPlane.position.y = 220;
+    this.scene.add(this.cloudPlane);
+
+    // High-altitude stars + moon (visible ONLY at Night, well above camera view)
+    const starCount = 240;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const th = (i * 2.39996) % (Math.PI * 2);
+      const r = 180 + (i % 7) * 55;
+      starPos[i * 3] = Math.cos(th) * r;
+      starPos[i * 3 + 1] = 160 + ((i * 19) % 140);
+      starPos[i * 3 + 2] = Math.sin(th) * r;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.nightStars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: '#e2e8f0', size: 1.4, sizeAttenuation: true, transparent: true, opacity: 0.85 })
+    );
+    this.nightStars.visible = false;
+    this.scene.add(this.nightStars);
+
+    this.moonMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(14, 16, 16),
+      new THREE.MeshBasicMaterial({ color: '#e2e8f0' })
+    );
+    this.moonMesh.position.set(-280, 260, -420);
+    this.moonMesh.visible = false;
+    this.scene.add(this.moonMesh);
   }
 
   setTimeOfDay(presetKey = 'day') {
@@ -1182,7 +1347,7 @@ export class DrawCarArena3D {
       }
     }
 
-    if (presetKey === 'day' && this.hdrEquirect && this.hdrEnvRT) {
+    if ((presetKey === 'noon' || presetKey === 'day') && this.hdrEquirect && this.hdrEnvRT) {
       if (this.sky) this.sky.visible = false;
       this.scene.background = this.hdrEquirect;
       this.scene.environment = this.hdrEnvRT.texture;
@@ -1205,18 +1370,38 @@ export class DrawCarArena3D {
     this.headLight.intensity = tod.headlightIntensity;
     this.constructMats.glassBuilding.emissiveIntensity = tod.windowEmissive;
     this.constructMats.warmLamp.emissiveIntensity = tod.lampEmissive;
+    if (this.cloudMat) {
+      this.cloudMat.uniforms.uColor.value.set(tod.cloudTint || '#ffffff');
+      this.cloudMat.uniforms.uOpacity.value = tod.cloudOpacity ?? 0.45;
+    }
+    const isNight = presetKey === 'night';
+    if (this.nightStars) this.nightStars.visible = isNight;
+    if (this.moonMesh) this.moonMesh.visible = isNight;
+  }
+
+  setDayNightSpeed(speed = 0) {
+    this.dayNightSpeed = speed;
   }
 
   setWeather(weather = 'clear') {
     this.weather = weather;
     const isRain = weather === 'rain';
-    this.constructMats.asphalt.roughness = isRain ? 0.18 : 0.92;
+    const isOvercast = weather === 'overcast' || isRain;
+    const isFog = weather === 'fog';
+
+    this.constructMats.asphalt.roughness = isRain ? 0.16 : 0.92;
     this.constructMats.asphalt.metalness = isRain ? 0.28 : 0.06;
     this.constructMats.asphalt.envMapIntensity = isRain ? 2.2 : 1.0;
     this.constructMats.asphalt.needsUpdate = true;
+
+    if (this.cloudMat) {
+      this.cloudMat.uniforms.uCoverage.value = isOvercast ? 0.34 : 0.5;
+      this.cloudMat.uniforms.uOpacity.value = isOvercast ? 0.72 : (TIME_OF_DAY_PRESETS[this.timeOfDay]?.cloudOpacity ?? 0.45);
+    }
     if (this.scene.fog) {
-      this.scene.fog.near = isRain ? 120 : (TIME_OF_DAY_PRESETS[this.timeOfDay]?.fogNear || 260);
-      this.scene.fog.far = isRain ? 680 : (TIME_OF_DAY_PRESETS[this.timeOfDay]?.fogFar || 1150);
+      const base = TIME_OF_DAY_PRESETS[this.timeOfDay] || TIME_OF_DAY_PRESETS.noon;
+      this.scene.fog.near = isFog ? 40 : isRain ? 130 : base.fogNear;
+      this.scene.fog.far = isFog ? 340 : isRain ? 680 : base.fogFar;
     }
   }
 
@@ -1657,6 +1842,7 @@ export class DrawCarArena3D {
     const p = state.player;
     if (!this.carMesh) {
       this.carMesh = buildDrawnCarMesh(p.carProfile, p.paintId, { turret: false });
+      this.gfx?.setupObject(this.carMesh);
       this.carMesh.add(this.headLight);
       this.carMesh.add(this.headLightTarget);
       this.scene.add(this.carMesh);
@@ -1701,6 +1887,7 @@ export class DrawCarArena3D {
           disposeObject3D(this.oppCarMesh);
         }
         this.oppCarMesh = buildDrawnCarMesh(oppProf, opponent.paintId || 'crimson', { turret: false });
+        this.gfx?.setupObject(this.oppCarMesh);
         this.oppSignature = sig;
         this.scene.add(this.oppCarMesh);
       }
@@ -1728,6 +1915,19 @@ export class DrawCarArena3D {
         const t = state.time * 0.25 + b.phase;
         b.mesh.position.y = 0.05 + Math.sin(t * 2.2) * 0.12;
         b.mesh.position.x = b.baseX + Math.sin(t * 0.35) * 18;
+      }
+    }
+
+    if (this.cloudMat) {
+      this.cloudMat.uniforms.uTime.value = state.time;
+      this.cloudPlane.position.set(focusX, 220, focusZ);
+    }
+    if (this.dayNightSpeed > 0) {
+      this.cyclePhase = (this.cyclePhase + safeDt * 0.012 * this.dayNightSpeed) % 1;
+      const order = ['sunrise', 'noon', 'golden', 'sunset', 'night'];
+      const targetPreset = order[Math.floor(this.cyclePhase * order.length)];
+      if (targetPreset !== this.timeOfDay) {
+        this.setTimeOfDay(targetPreset);
       }
     }
 
@@ -1946,6 +2146,12 @@ export class DrawCarArena3D {
     this.skidMesh?.geometry?.dispose();
     this.skidMesh?.material?.dispose();
     this.gfx?.dispose();
+    this.cloudMat?.dispose();
+    this.cloudPlane?.geometry?.dispose();
+    this.nightStars?.geometry?.dispose();
+    this.nightStars?.material?.dispose();
+    this.moonMesh?.geometry?.dispose();
+    this.moonMesh?.material?.dispose();
     this.n8aoPass?.dispose?.();
     this.smaaPass?.dispose?.();
     this.ghostMat?.dispose();

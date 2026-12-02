@@ -134,7 +134,8 @@ export default function DrawCarPlayScreen({
   const [yawDeg, setYawDeg] = useState(0);
   const [snapGrid, setSnapGrid] = useState(true);
   const [allowStack, setAllowStack] = useState(false);
-  const [timeOfDay, setTimeOfDay] = useState('day');
+  const [timeOfDay, setTimeOfDay] = useState('noon');
+  const [dayNightSpeed, setDayNightSpeed] = useState(0);
   const [weather, setWeather] = useState('clear');
   const [quality, setQuality] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('dc_quality_tier') : null) || 'high');
   const [showStats, setShowStats] = useState(false);
@@ -829,39 +830,73 @@ export default function DrawCarPlayScreen({
                   <div className="dc-popover" onClick={(e) => e.stopPropagation()}>
                     <div className="dc-pop-row">
                       <span className="dc-pop-lbl">Time of Day</span>
-                      <div className="dc-seg">
-                        {['day', 'sunset', 'night'].map((tod) => (
+                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                        {[
+                          { id: 'sunrise', lbl: 'Dawn' },
+                          { id: 'noon', lbl: 'Noon' },
+                          { id: 'golden', lbl: 'Gold' },
+                          { id: 'sunset', lbl: 'Dusk' },
+                          { id: 'night', lbl: 'Night' },
+                        ].map((tod) => (
                           <button
-                            key={tod}
+                            key={tod.id}
                             type="button"
-                            className={`dc-seg-btn ${timeOfDay === tod ? 'dc-seg-btn--active' : ''}`}
+                            className={`dc-seg-btn ${timeOfDay === tod.id ? 'dc-seg-btn--active' : ''}`}
                             onClick={() => {
-                              setTimeOfDay(tod);
-                              arenaRef.current?.setTimeOfDay(tod);
+                              setTimeOfDay(tod.id);
+                              arenaRef.current?.setTimeOfDay(tod.id);
                               sounds.playClick();
                             }}
                           >
-                            {tod === 'day' ? 'Day' : tod === 'sunset' ? 'Sunset' : 'Night'}
+                            {tod.lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="dc-pop-row">
+                      <span className="dc-pop-lbl">Day/Night Cycle</span>
+                      <div className="dc-seg">
+                        {[
+                          { val: 0, lbl: 'Off' },
+                          { val: 1, lbl: 'Slow' },
+                          { val: 3, lbl: 'Fast' },
+                        ].map((sp) => (
+                          <button
+                            key={sp.val}
+                            type="button"
+                            className={`dc-seg-btn ${dayNightSpeed === sp.val ? 'dc-seg-btn--active' : ''}`}
+                            onClick={() => {
+                              setDayNightSpeed(sp.val);
+                              arenaRef.current?.setDayNightSpeed(sp.val);
+                              sounds.playClick();
+                            }}
+                          >
+                            {sp.lbl}
                           </button>
                         ))}
                       </div>
                     </div>
                     <div className="dc-pop-row">
                       <span className="dc-pop-lbl">Weather</span>
-                      <div className="dc-seg" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                        {['clear', 'rain'].map((w) => (
+                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                        {[
+                          { id: 'clear', lbl: 'Clear' },
+                          { id: 'overcast', lbl: 'Cloud' },
+                          { id: 'rain', lbl: 'Rain' },
+                          { id: 'fog', lbl: 'Fog' },
+                        ].map((w) => (
                           <button
-                            key={w}
+                            key={w.id}
                             type="button"
-                            className={`dc-seg-btn ${weather === w ? 'dc-seg-btn--active' : ''}`}
+                            className={`dc-seg-btn ${weather === w.id ? 'dc-seg-btn--active' : ''}`}
                             onClick={() => {
-                              setWeather(w);
-                              stateRef.current.weather = w;
-                              arenaRef.current?.setWeather(w);
+                              setWeather(w.id);
+                              stateRef.current.weather = w.id;
+                              arenaRef.current?.setWeather(w.id);
                               sounds.playClick();
                             }}
                           >
-                            {w === 'clear' ? '☀ Clear' : '🌧 Wet / Rain'}
+                            {w.lbl}
                           </button>
                         ))}
                       </div>

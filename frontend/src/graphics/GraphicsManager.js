@@ -87,6 +87,16 @@ export class GraphicsManager {
     }
   }
 
+  setupObject(obj) {
+    if (!obj) return;
+    obj.traverse((ch) => {
+      if (ch.isMesh && ch.material) {
+        if (Array.isArray(ch.material)) ch.material.forEach((m) => this.setupMaterial(m));
+        else this.setupMaterial(ch.material);
+      }
+    });
+  }
+
   setSunState({ direction, color, intensity }) {
     if (this.csm) {
       if (direction) this.csm.lightDirection.copy(direction).normalize();
