@@ -2176,7 +2176,7 @@ export class DrawCarArena3D {
     }
 
     // Tire skidmarks + subtle drift smoke when cornering hard or braking at speed
-    if (p.grounded && p.speed > 10 && (Math.abs(yawRate) > 0.032 || (p.suspPitch || 0) > 0.025)) {
+    if (!photoMode && p.grounded && p.speed > 10 && (Math.abs(yawRate) > 0.032 || (p.suspPitch || 0) > 0.025)) {
       const rx = Math.cos(p.yaw);
       const rz = -Math.sin(p.yaw);
       const bx = -Math.sin(p.yaw) * -1.1;
@@ -2205,7 +2205,7 @@ export class DrawCarArena3D {
     }
 
     // Tiny nitro-only exhaust sparks behind the car (no gray smoke)
-    if (p.boosting && p.grounded && Math.random() < 0.35) {
+    if (!photoMode && p.boosting && p.grounded && Math.random() < 0.35) {
       const fwdX = -Math.sin(p.yaw);
       const fwdZ = -Math.cos(p.yaw);
       this._emitSpark(
@@ -2404,7 +2404,13 @@ export class DrawCarArena3D {
     this.nightStars?.material?.dispose();
     this.moonMesh?.geometry?.dispose();
     this.moonMesh?.material?.dispose();
+    if (this.carMesh) disposeObject3D(this.carMesh);
+    if (this.oppCarMesh) disposeObject3D(this.oppCarMesh);
+    if (this.ghostCarMesh) disposeObject3D(this.ghostCarMesh);
+    this.debugLines?.geometry?.dispose();
+    this.debugLines?.material?.dispose();
     this.n8aoPass?.dispose?.();
+    this.bloomPass?.dispose?.();
     this.finishPass?.dispose?.();
     this.smaaPass?.dispose?.();
     this.ghostMat?.dispose();
