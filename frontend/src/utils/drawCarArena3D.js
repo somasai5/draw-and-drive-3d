@@ -33,6 +33,7 @@ import { TERRAIN_SEGS, TERRAIN_SIZE, getTerrainHeightAt } from './terrain';
 import { GraphicsManager } from '../graphics/GraphicsManager';
 import { createHarborWaterMaterial, createWaterNormalTexture } from '../graphics/WaterMaterial';
 import { buildProceduralCitySkyline } from '../graphics/CityBuilder';
+import { buildVegetationSystem } from '../graphics/VegetationBuilder';
 
 const SPARK_CAP = 90;
 const SKID_CAP = 160;
@@ -914,7 +915,8 @@ export class DrawCarArena3D {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-          float laneWear = exp(-pow((vMapUv.x - 0.28) * 7.0, 2.0)) + exp(-pow((vMapUv.x - 0.72) * 7.0, 2.0));
+          float laneU = fract(vMapUv.x);
+          float laneWear = exp(-pow((laneU - 0.28) * 7.0, 2.0)) + exp(-pow((laneU - 0.72) * 7.0, 2.0));
           diffuseColor.rgb *= (1.0 - clamp(laneWear, 0.0, 1.0) * 0.16);
           float puddleDark = smoothstep(0.15, 0.75, sin(vRoadWorldPos.x * 0.17) * cos(vRoadWorldPos.z * 0.19) + 0.5 * sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.37)) * uWetness;
           diffuseColor.rgb *= (1.0 - puddleDark * 0.35);`
@@ -1044,6 +1046,12 @@ export class DrawCarArena3D {
     this._setupDistantSkyline();
     this._setupHarborBoats();
     this._setupPanelBProps();
+    this.vegetation = buildVegetationSystem({
+      barkMat: this.constructMats.bark,
+      foliageMat: this.constructMats.foliage,
+      concreteMat: this.constructMats.concrete,
+    });
+    this.scene.add(this.vegetation.group);
     this._setupSparkPool();
     this._setupSkidPool();
     this._setupTrafficPool();
@@ -1064,6 +1072,7 @@ export class DrawCarArena3D {
     if (this.harborWater?.material) this.gfx.setupMaterial(this.harborWater.material);
     if (this.panelBGroup) this.gfx.setupObject(this.panelBGroup);
     if (this.distantSkyline) this.gfx.setupObject(this.distantSkyline);
+    if (this.vegetation?.group) this.gfx.setupObject(this.vegetation.group);
     if (this.trafficCars) this.trafficCars.forEach((t) => this.gfx.setupObject(t.mesh));
     this.setTimeOfDay('noon');
     this._setupCloudsAndNightSky();
@@ -1454,6 +1463,12 @@ export class DrawCarArena3D {
       this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
     }
 
+    if (this.vegetation) {
+      this.vegetation.grassMesh.visible = this.qualityKey !== 'low';
+      this.vegetation.uWindTime.value = state.time;
+      this.vegetation.uWindStrength.value = this.weather === 'rain' ? 1.85 : 1.0;
+    }
+
     if (this.cloudMat) {
       this.cloudMat.uniforms.uColor.value.set(tod.cloudTint || '#ffffff');
       this.cloudMat.uniforms.uOpacity.value = tod.cloudOpacity ?? 0.45;
@@ -1483,6 +1498,12 @@ export class DrawCarArena3D {
     // Pulse boost pad & arch cyan emissive strips
     if (this.constructMats?.cyanStrip) {
       this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
+    }
+
+    if (this.vegetation) {
+      this.vegetation.grassMesh.visible = this.qualityKey !== 'low';
+      this.vegetation.uWindTime.value = state.time;
+      this.vegetation.uWindStrength.value = this.weather === 'rain' ? 1.85 : 1.0;
     }
 
     if (this.cloudMat) {
@@ -1985,6 +2006,12 @@ export class DrawCarArena3D {
       this.constructMats.cyanStrip.emissiveIntensity = 1.2 + Math.sin(state.time * 5.5) * 0.45;
     }
 
+    if (this.vegetation) {
+      this.vegetation.grassMesh.visible = this.qualityKey !== 'low';
+      this.vegetation.uWindTime.value = state.time;
+      this.vegetation.uWindStrength.value = this.weather === 'rain' ? 1.85 : 1.0;
+    }
+
     if (this.cloudMat) {
       this.cloudPlane.visible = this.qualityKey !== 'low';
       this.cloudMat.uniforms.uTime.value = state.time;
@@ -2251,6 +2278,7 @@ export class DrawCarArena3D {
     this.harborQuayRight?.geometry?.dispose();
     if (this.distantSkyline) disposeObject3D(this.distantSkyline);
     if (this.panelBGroup) disposeObject3D(this.panelBGroup);
+    if (this.vegetation?.group) disposeObject3D(this.vegetation.group);
     this.startSignTex?.dispose();
     this.checkpointSignTex?.dispose();
     this.cityPad?.geometry?.dispose();
