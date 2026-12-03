@@ -4,6 +4,7 @@
  * cruising bay boats, and an instanced flock of soaring coastal birds.
  */
 import * as THREE from 'three';
+import { getTerrainHeightAt } from '../utils/terrain';
 
 export function buildWorldLandmarks() {
   const group = new THREE.Group();
@@ -178,6 +179,146 @@ export function buildWorldLandmarks() {
   }));
   group.add(birdMesh);
 
+  // 6. Hilltop Wind Farm (5 giant turbines on outer ridges)
+  const turbineCoords = [
+    [-240, 140], [-195, 220], [-120, 265], [-290, 45], [-265, -75],
+  ];
+  const mastGeo = track(new THREE.CylinderGeometry(0.65, 1.35, 34, 8));
+  const hubGeo = track(new THREE.SphereGeometry(1.4, 8, 8));
+  const bladeGeo = track(new THREE.BoxGeometry(0.9, 14, 0.25));
+  bladeGeo.translate(0, 7, 0);
+  const turbineRotors = [];
+  for (let i = 0; i < turbineCoords.length; i++) {
+    const [tx, tz] = turbineCoords[i];
+    const ty = Math.max(0, getTerrainHeightAt(tx, tz));
+    const turb = new THREE.Group();
+    turb.position.set(tx, ty, tz);
+    turb.rotation.y = 0.65;
+    const mast = new THREE.Mesh(mastGeo, concreteMat);
+    mast.position.y = 17;
+    turb.add(mast);
+
+    const rotor = new THREE.Group();
+    rotor.position.set(0, 34, 1.2);
+    rotor.add(new THREE.Mesh(hubGeo, boatHullMat));
+    for (let b = 0; b < 3; b++) {
+      const blade = new THREE.Mesh(bladeGeo, boatHullMat);
+      blade.rotation.z = (b / 3) * Math.PI * 2;
+      rotor.add(blade);
+    }
+    turb.add(rotor);
+    group.add(turb);
+    turbineRotors.push({ rotor, phase: i * 1.3 });
+  }
+
+  // 7. Cruising Stadium Blimp
+  const blimp = new THREE.Group();
+  const blimpBodyGeo = track(new THREE.SphereGeometry(6.5, 16, 12));
+  blimpBodyGeo.scale(1.0, 0.85, 2.5);
+  const blimpMat = track(new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.4, metalness: 0.2 }));
+  blimp.add(new THREE.Mesh(blimpBodyGeo, blimpMat));
+  const neonBandGeo = track(new THREE.TorusGeometry(6.1, 0.45, 6, 20));
+  const neonCyanMat = track(new THREE.MeshStandardMaterial({
+    color: '#38bdf8',
+    emissive: '#0ea5e9',
+    emissiveIntensity: 1.8,
+    roughness: 0.3,
+  }));
+  const band = new THREE.Mesh(neonBandGeo, neonCyanMat);
+  band.rotation.y = Math.PI * 0.5;
+  blimp.add(band);
+  const gondola = new THREE.Mesh(track(new THREE.BoxGeometry(2.6, 1.8, 6.2)), deckMat);
+  gondola.position.y = -6.0;
+  blimp.add(gondola);
+  group.add(blimp);
+
+  // 8. Harbor Airport & Stunt Runway (flat SW apron)
+  const airport = new THREE.Group();
+  airport.position.set(-152, 0.06, 62);
+  const runway = new THREE.Mesh(track(new THREE.BoxGeometry(24, 0.14, 128)), deckMat);
+  airport.add(runway);
+  const rwyLineGeo = track(new THREE.PlaneGeometry(1.0, 6.0));
+  rwyLineGeo.rotateX(-Math.PI * 0.5);
+  const rwyLineMat = track(new THREE.MeshBasicMaterial({ color: '#f8fafc' }));
+  for (let z = -54; z <= 54; z += 14) {
+    const dash = new THREE.Mesh(rwyLineGeo, rwyLineMat);
+    dash.position.set(0, 0.09, z);
+    airport.add(dash);
+  }
+  const edgeLightGeo = track(new THREE.BoxGeometry(0.45, 0.35, 0.45));
+  for (let z = -58; z <= 58; z += 16) {
+    for (const sx of [-11.5, 11.5]) {
+      const el = new THREE.Mesh(edgeLightGeo, neonCyanMat);
+      el.position.set(sx, 0.25, z);
+      airport.add(el);
+    }
+  }
+  // ATC Control Tower + rotating radar
+  const atcBase = new THREE.Mesh(track(new THREE.CylinderGeometry(2.4, 3.2, 24, 8)), concreteMat);
+  atcBase.position.set(-20, 12, -14);
+  airport.add(atcBase);
+  const atcCab = new THREE.Mesh(track(new THREE.CylinderGeometry(5.2, 3.4, 4.2, 8)), neonCyanMat);
+  atcCab.position.set(-20, 25, -14);
+  airport.add(atcCab);
+  const radarDish = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 1.1, 0.5)), steelMat);
+  radarDish.position.set(-20, 28.4, -14);
+  airport.add(radarDish);
+
+  // Drive-through Stunt Hangar
+  const hangarRoof = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(11, 11, 24, 12, 1, true, 0, Math.PI)),
+    steelMat
+  );
+  hangarRoof.rotation.z = Math.PI * 0.5;
+  hangarRoof.rotation.y = Math.PI * 0.5;
+  hangarRoof.position.set(22, 0, 12);
+  airport.add(hangarRoof);
+  group.add(airport);
+
+  // 9. Neon Roadside Billboards
+  const makeBillboard = (text, accent, x, z, yaw) => {
+    const bb = new THREE.Group();
+    bb.position.set(x, 0, z);
+    bb.rotation.y = yaw;
+    const post = new THREE.Mesh(track(new THREE.BoxGeometry(1.1, 11, 1.1)), steelMat);
+    post.position.y = 5.5;
+    bb.add(post);
+
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 192;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 192);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 496, 176);
+    ctx.fillStyle = accent;
+    ctx.font = 'bold 54px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 96);
+    const tex = track(new THREE.CanvasTexture(c));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const screenMat = track(new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      emissive: '#ffffff',
+      emissiveIntensity: 0.95,
+      roughness: 0.3,
+    }));
+    const board = new THREE.Mesh(track(new THREE.BoxGeometry(16, 6, 0.8)), screenMat);
+    board.position.y = 12.5;
+    bb.add(board);
+    group.add(bb);
+    return screenMat;
+  };
+  const billboardMats = [
+    makeBillboard('DRAW & DRIVE', '#38bdf8', 22, -62, -0.7),
+    makeBillboard('CYBER GP', '#f43f5e', -78, -28, 1.1),
+    makeBillboard('NITRO ZONE', '#fbbf24', -26, 56, 0.15),
+  ];
+
   const dummy = new THREE.Object3D();
 
   function update(time, isNight = false, isLow = false) {
@@ -188,6 +329,15 @@ export function buildWorldLandmarks() {
     // Brighten beacons & wheel at night
     warmGlowMat.emissiveIntensity = isNight ? 2.4 : 0.6;
     beaconRedMat.emissiveIntensity = isNight ? 2.8 : 1.0;
+    neonCyanMat.emissiveIntensity = isNight ? 2.4 : 0.9;
+    for (const bm of billboardMats) bm.emissiveIntensity = isNight ? 1.8 : 0.7;
+
+    // Wind turbines + ATC radar + cruising blimp
+    for (const t of turbineRotors) t.rotor.rotation.z = -(time * 0.95 + t.phase);
+    radarDish.rotation.y = time * 1.4;
+    const ba = time * 0.065;
+    blimp.position.set(Math.cos(ba) * 95 - 20, 72 + Math.sin(time * 0.7) * 1.8, Math.sin(ba) * 75 - 45);
+    blimp.rotation.y = Math.atan2(-Math.sin(ba) * 95, Math.cos(ba) * 75);
 
     // Boats cruising & bobbing
     for (const b of boats) {
