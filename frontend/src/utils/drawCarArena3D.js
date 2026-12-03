@@ -684,7 +684,7 @@ function buildConstructMesh(c, mats, gltfModels = null) {
         const b = a + 1;
         const c2 = a + 2;
         const d = a + 3;
-        idx.push(a, c2, b, b, c2, d);
+        idx.push(a, b, c2, b, d, c2);
       }
 
       // Dashed center lane marking & support pillars
@@ -899,6 +899,7 @@ export class DrawCarArena3D {
       roughnessMap: this.pbrSets.asphalt.roughnessMap,
       roughness: 0.92,
       metalness: 0.06,
+      side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -1321,20 +1322,20 @@ export class DrawCarArena3D {
     this.harborQuay.receiveShadow = true;
     this.scene.add(this.harborQuay);
 
-    // Right-side pier water + quay bordering the grandstands
+    // Right-side pier water + quay cleanly east of the Cargo Port (x > 136)
     this.harborWaterRight = new THREE.Mesh(
       new THREE.PlaneGeometry(320, 900),
       this.harborWater.material
     );
     this.harborWaterRight.rotation.x = -Math.PI * 0.5;
-    this.harborWaterRight.position.set(192, 0.03, 0);
+    this.harborWaterRight.position.set(298, 0.03, 0);
     this.scene.add(this.harborWaterRight);
 
     this.harborQuayRight = new THREE.Mesh(
       new THREE.BoxGeometry(3.2, 0.9, 900),
       this.constructMats.concrete
     );
-    this.harborQuayRight.position.set(32, 0.35, 0);
+    this.harborQuayRight.position.set(136, 0.35, 0);
     this.harborQuayRight.receiveShadow = true;
     this.scene.add(this.harborQuayRight);
 
@@ -1644,11 +1645,11 @@ export class DrawCarArena3D {
     cabInst.castShadow = true;
     const dummy = new THREE.Object3D();
     for (let i = 0; i < 6; i++) {
-      const tz = -62 + i * 16;
-      dummy.position.set(24, 1.35, tz);
+      const tx = 44 + i * 8.5;
+      dummy.position.set(tx, 1.35, 86);
       dummy.updateMatrix();
       trailerInst.setMatrixAt(i, dummy.matrix);
-      dummy.position.set(24, 1.15, tz - 4.4);
+      dummy.position.set(tx, 1.15, 81.6);
       dummy.updateMatrix();
       cabInst.setMatrixAt(i, dummy.matrix);
     }
@@ -1665,7 +1666,7 @@ export class DrawCarArena3D {
     for (let i = 0; i < 24; i++) {
       const stack = Math.floor(i / 3);
       const layer = i % 3;
-      dummy.position.set(9.2, 0.22 + layer * 0.36, -6 + stack * 3.2);
+      dummy.position.set(10.5, 0.22 + layer * 0.36, 12 + stack * 3.2);
       dummy.updateMatrix();
       tireInst.setMatrixAt(i, dummy.matrix);
       tireInst.setColorAt(i, tCol.set(stack % 2 === 0 ? '#ef4444' : '#f8fafc'));
