@@ -927,6 +927,12 @@ export class DrawCarArena3D {
           float laneU = fract(vMapUv.x);
           float laneWear = exp(-pow((laneU - 0.28) * 7.0, 2.0)) + exp(-pow((laneU - 0.72) * 7.0, 2.0));
           diffuseColor.rgb *= (1.0 - clamp(laneWear, 0.0, 1.0) * 0.16);
+          // Crisp solid white edge lines + dashed yellow center lane
+          float edgeLine = smoothstep(0.055, 0.04, laneU) + smoothstep(0.945, 0.96, laneU);
+          float dashMask = step(0.42, fract(vMapUv.y * 0.65));
+          float centerLine = smoothstep(0.022, 0.012, abs(laneU - 0.5)) * dashMask;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.96, 0.98), clamp(edgeLine, 0.0, 1.0) * 0.85);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.78, 0.22), clamp(centerLine, 0.0, 1.0) * 0.9);
           float puddleDark = smoothstep(0.15, 0.75, sin(vRoadWorldPos.x * 0.17) * cos(vRoadWorldPos.z * 0.19) + 0.5 * sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.37)) * uWetness;
           diffuseColor.rgb *= (1.0 - puddleDark * 0.35);`
         );

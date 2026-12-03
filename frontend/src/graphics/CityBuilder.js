@@ -96,5 +96,44 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
   group.add(podiums);
   group.add(bodies);
   group.add(crowns);
+
+  // Paved city street pads & sidewalks underneath the surrounding Downtown & West districts
+  const roadSlabMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9, metalness: 0.06 });
+  const sidewalkGeo = new THREE.BoxGeometry(1, 0.35, 1);
+  const blockCount = 16;
+  const sidewalks = new THREE.InstancedMesh(sidewalkGeo, concreteMat, blockCount);
+  const roadStrips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.12, 1), roadSlabMat, 12);
+  let swIdx = 0;
+  for (let gx = 0; gx < 4; gx++) {
+    for (let gz = 0; gz < 4; gz++) {
+      dummy.position.set(-150 - gx * 36, 0.18, -110 + gz * 60);
+      dummy.scale.set(28, 1, 50);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      sidewalks.setMatrixAt(swIdx++, dummy.matrix);
+    }
+  }
+  sidewalks.instanceMatrix.needsUpdate = true;
+  sidewalks.computeBoundingSphere();
+
+  let rdIdx = 0;
+  for (let gx = 0; gx < 5; gx++) {
+    dummy.position.set(-132 - gx * 36, 0.06, -20);
+    dummy.scale.set(8.5, 1, 240);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    roadStrips.setMatrixAt(rdIdx++, dummy.matrix);
+  }
+  for (let gz = 0; gz < 5; gz++) {
+    dummy.position.set(-204, 0.06, -140 + gz * 60);
+    dummy.scale.set(160, 1, 8.5);
+    dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix();
+    roadStrips.setMatrixAt(rdIdx++, dummy.matrix);
+  }
+  roadStrips.count = rdIdx;
+  roadStrips.instanceMatrix.needsUpdate = true;
+  roadStrips.computeBoundingSphere();
+  group.add(roadStrips, sidewalks);
   return group;
 }

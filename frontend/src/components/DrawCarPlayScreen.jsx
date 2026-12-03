@@ -458,15 +458,20 @@ export default function DrawCarPlayScreen({
         sounds.stopCarAudio();
         const w = walkerRef.current;
         const inp = inputRef.current;
-        const turn = (inp.steer || 0);
-        w.yaw -= turn * 2.6 * rawDt;
-        const move = (inp.throttle || 0) - (inp.brake || 0);
-        const maxSpd = inp.boost ? 11.5 : 6.2;
-        w.speed = Math.abs(move) * maxSpd;
+        const turn = (inp.right ? 1 : 0) - (inp.left ? 1 : 0) + (inp.moveX || 0);
+        w.yaw -= turn * 2.8 * rawDt;
+        const move = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0) - (inp.moveY || 0);
+        const maxSpd = inp.boost ? 12.0 : 6.6;
+        w.speed = Math.min(1, Math.abs(move)) * maxSpd;
         const fwdX = -Math.sin(w.yaw);
         const fwdZ = -Math.cos(w.yaw);
-        w.x += fwdX * move * maxSpd * rawDt;
-        w.z += fwdZ * move * maxSpd * rawDt;
+        w.x += fwdX * Math.max(-1, Math.min(1, move)) * maxSpd * rawDt;
+        w.z += fwdZ * Math.max(-1, Math.min(1, move)) * maxSpd * rawDt;
+        if (inp.jump && w.grounded) {
+          w.vy = 8.4;
+          w.grounded = false;
+          sounds.playPop();
+        }
         w.vy -= 22 * rawDt;
         w.y += w.vy * rawDt;
         const groundY = Math.max(0, getTerrainHeightAt(w.x, w.z));
