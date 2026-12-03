@@ -162,6 +162,11 @@ export default function DrawCarPlayScreen({
   const [yawDeg, setYawDeg] = useState(0);
   const [snapGrid, setSnapGrid] = useState(true);
   const [allowStack, setAllowStack] = useState(false);
+  const [mirrorX, setMirrorX] = useState(false);
+  const mirrorXRef = useRef(false);
+  const [pieceScale, setPieceScale] = useState(1);
+  const pieceScaleRef = useRef(1);
+  const redoStackRef = useRef([]);
   const [timeOfDay, setTimeOfDay] = useState('noon');
   const [dayNightSpeed, setDayNightSpeed] = useState(0);
   const [weather, setWeather] = useState('clear');
@@ -252,6 +257,14 @@ export default function DrawCarPlayScreen({
   useEffect(() => {
     allowStackRef.current = allowStack;
   }, [allowStack]);
+
+  useEffect(() => {
+    mirrorXRef.current = mirrorX;
+  }, [mirrorX]);
+
+  useEffect(() => {
+    pieceScaleRef.current = pieceScale;
+  }, [pieceScale]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -353,6 +366,37 @@ export default function DrawCarPlayScreen({
     }
     if (buildModeRef.current) {
       if (k === 'i') { setBuildTool('pick'); sounds.playClick(); return; }
+      if (k === 'm') {
+        setMirrorX((m) => {
+          showToast(`🪞 Mirror X: ${!m ? 'ON' : 'OFF'}`);
+          return !m;
+        });
+        sounds.playClick();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'undo' });
+        else {
+          const popped = undoConstructPiece(stateRef.current);
+          if (popped) {
+            const { id, ...clean } = popped;
+            redoStackRef.current.push(clean);
+          }
+        }
+        sounds.playClick();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (k === 'y' || (k === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        const nextPiece = redoStackRef.current.pop();
+        if (nextPiece) {
+          if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: nextPiece });
+          else addConstructPiece(stateRef.current, nextPiece);
+          sounds.playClick();
+        }
+        return;
+      }
       if (e.key === 'PageUp') setBuildHeight((h) => Math.min(80, Number((h + 0.5).toFixed(1))));
       if (e.key === 'PageDown') setBuildHeight((h) => Math.max(0, Number((h - 0.5).toFixed(1))));
       if (k === '1') arenaRef.current?.setBuildAnglePreset('top');
@@ -786,14 +830,33 @@ export default function DrawCarPlayScreen({
     const stackY = allowStackRef.current ? getStackHeightAt(stateRef.current.constructs, sx, sz) : 0;
     const elevY = stackY + buildHeightRef.current;
     const yaw = yawStepRef.current;
+    const sc = pieceScaleRef.current || 1;
+    const scaleProps = () => {
+      if (sc === 1) return {};
+      if (tool === 'skyscraper') return { width: Number((10 * sc).toFixed(1)), depth: Number((10 * sc).toFixed(1)), height: Number((34 * sc).toFixed(1)) };
+      if (tool === 'helipad') return { width: Number((14 * sc).toFixed(1)), depth: Number((14 * sc).toFixed(1)), height: Number((38 * sc).toFixed(1)) };
+      if (tool === 'tower') return { width: Number((9 * sc).toFixed(1)), depth: Number((9 * sc).toFixed(1)), height: Number((40 * sc).toFixed(1)) };
+      if (tool === 'ramp') return { width: Number((5.5 * sc).toFixed(1)), length: Number((10 * sc).toFixed(1)), height: Number((3.4 * sc).toFixed(1)) };
+      if (tool === 'megaramp') return { width: Number((9 * sc).toFixed(1)), length: Number((16 * sc).toFixed(1)), height: Number((6.2 * sc).toFixed(1)) };
+      if (tool === 'loop') return { radius: Number((9.5 * sc).toFixed(1)), width: Number((6 * sc).toFixed(1)) };
+      return {};
+    };
 
     if (tool === 'ring') {
       return { type: 'ring', x: sx, y: elevY + 5.5, z: sz, yaw };
     }
     if (tool === 'bridge') {
-      return { type: 'bridge', x: sx, y: stackY, z: sz, yaw, height: buildHeightRef.current > 0 ? buildHeightRef.current : 3.2 };
+      return {
+        type: 'bridge',
+        x: sx,
+        y: stackY,
+        z: sz,
+        yaw,
+        height: buildHeightRef.current > 0 ? buildHeightRef.current : 3.2,
+        ...(sc !== 1 ? { width: Number((5.5 * sc).toFixed(1)), length: Number((14 * sc).toFixed(1)) } : {}),
+      };
     }
-    return { type: tool, x: sx, y: elevY, z: sz, yaw };
+    return { type: tool, x: sx, y: elevY, z: sz, yaw, ...scaleProps() };
   };
 
   const onCanvasPointerDown = (e) => {
@@ -873,6 +936,15 @@ export default function DrawCarPlayScreen({
         onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece });
       } else {
         addConstructPiece(st, piece);
+      }
+      redoStackRef.current.length = 0;
+      if (mirrorXRef.current && Math.abs(piece.x) >= 2) {
+        const mir = { ...piece, x: -piece.x, yaw: -(piece.yaw || 0) };
+        const mCheck = validatePiecePlacement(st.constructs, mir, { allowStack: allowStackRef.current });
+        if (mCheck.valid) {
+          if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: mir });
+          else addConstructPiece(st, mir);
+        }
       }
       if (tool === 'barrier' || tool === 'streetlight' || tool === 'crate') {
         e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -1529,14 +1601,54 @@ export default function DrawCarPlayScreen({
                 </button>
                 <button
                   type="button"
+                  className={`dc-tool-btn ${mirrorX ? 'dc-tool-btn--active' : ''}`}
+                  onClick={() => { sounds.playClick(); setMirrorX((m) => !m); }}
+                >
+                  🪞 Mirror
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    sounds.playClick();
+                    const steps = [0.75, 1, 1.5, 2];
+                    setPieceScale((cur) => steps[(steps.indexOf(cur) + 1) % steps.length]);
+                  }}
+                >
+                  ⚖ {pieceScale}×
+                </button>
+                <button
+                  type="button"
                   className="dc-tool-btn"
                   onClick={() => {
                     sounds.playClick();
                     if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'undo' });
-                    else undoConstructPiece(stateRef.current);
+                    else {
+                      const popped = undoConstructPiece(stateRef.current);
+                      if (popped) {
+                        const { id, ...clean } = popped;
+                        redoStackRef.current.push(clean);
+                      }
+                    }
                   }}
                 >
                   Undo
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    const nextPiece = redoStackRef.current.pop();
+                    if (!nextPiece) {
+                      showToast('Nothing to redo');
+                      return;
+                    }
+                    sounds.playClick();
+                    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: nextPiece });
+                    else addConstructPiece(stateRef.current, nextPiece);
+                  }}
+                >
+                  Redo
                 </button>
                 <button
                   type="button"
