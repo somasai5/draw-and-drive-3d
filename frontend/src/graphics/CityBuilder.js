@@ -23,14 +23,42 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
   const podiumGeo = new THREE.BoxGeometry(1, 1, 1);
   const crownGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  // Clean architectural glass-facade material (no UV-skewed diagonal stripes on scaled boxes)
+  // World-space procedural architectural facade (crisp windows regardless of instance scale)
   const cleanFacadeMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0.28,
-    metalness: 0.48,
-    emissive: glassMat?.emissive ? glassMat.emissive.clone() : new THREE.Color('#1e293b'),
-    emissiveIntensity: 0.25,
+    roughness: 0.32,
+    metalness: 0.42,
   });
+  cleanFacadeMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vec4 bwp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          bwp = instanceMatrix * bwp;
+        #endif
+        bwp = modelMatrix * bwp;
+        vBldWorldPos = bwp.xyz;
+        vBldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float isRoof = step(0.75, abs(vBldNormal.y));
+        float horiz = abs(vBldNormal.x) > abs(vBldNormal.z) ? vBldWorldPos.z : vBldWorldPos.x;
+        float gx = fract(horiz * 0.42);
+        float gy = fract(vBldWorldPos.y * 0.34);
+        float winMask = step(0.18, gx) * step(gx, 0.82) * step(0.22, gy) * step(gy, 0.80) * (1.0 - isRoof);
+        float cellHash = fract(sin(floor(horiz * 0.42) * 12.9898 + floor(vBldWorldPos.y * 0.34) * 78.233) * 43758.5453);
+        vec3 concreteCol = diffuseColor.rgb * vec3(0.24, 0.28, 0.34);
+        vec3 glassCol = mix(vec3(0.08, 0.14, 0.24), vec3(0.95, 0.78, 0.42), step(0.74, cellHash));
+        diffuseColor.rgb = mix(concreteCol, glassCol, winMask);`
+      );
+  };
 
   const bodies = new THREE.InstancedMesh(bodyGeo, cleanFacadeMat, count);
   const podiums = new THREE.InstancedMesh(podiumGeo, concreteMat, count);
