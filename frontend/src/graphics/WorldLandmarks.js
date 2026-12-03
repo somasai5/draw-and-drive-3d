@@ -565,6 +565,150 @@ export function buildWorldLandmarks() {
     return { mesh: m, collected: false, ...s };
   });
 
+  // 16. Perimeter Railway Track Loop, Central Station & 3-Car Express Train
+  const RAIL_SEGS = 140;
+  const RAIL_RX = 158;
+  const RAIL_RZ = 120;
+  const railPointAt = (u) => {
+    const a = u * Math.PI * 2;
+    const x = Math.cos(a) * RAIL_RX;
+    const rawZ = Math.sin(a) * RAIL_RZ;
+    const z = rawZ < -94 ? -94 : rawZ;
+    return { x, z };
+  };
+  const tieGeo = track(new THREE.BoxGeometry(3.4, 0.16, 0.45));
+  const tieMat = track(new THREE.MeshStandardMaterial({ color: '#451a03', roughness: 0.92 }));
+  const tieInst = new THREE.InstancedMesh(tieGeo, tieMat, RAIL_SEGS);
+  const railSegGeo = track(new THREE.BoxGeometry(0.18, 0.22, 6.2));
+  const railInst = new THREE.InstancedMesh(railSegGeo, steelMat, RAIL_SEGS * 2);
+  for (let i = 0; i < RAIL_SEGS; i++) {
+    const p0 = railPointAt(i / RAIL_SEGS);
+    const p1 = railPointAt((i + 1) / RAIL_SEGS);
+    const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+    const rx = Math.cos(yaw);
+    const rz = -Math.sin(yaw);
+    dummy.position.set(p0.x, 0.1, p0.z);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    tieInst.setMatrixAt(i, dummy.matrix);
+
+    for (let side = 0; side < 2; side++) {
+      const off = side === 0 ? -0.9 : 0.9;
+      dummy.position.set((p0.x + p1.x) * 0.5 + rx * off, 0.22, (p0.z + p1.z) * 0.5 + rz * off);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      railInst.setMatrixAt(i * 2 + side, dummy.matrix);
+    }
+  }
+  tieInst.computeBoundingSphere();
+  railInst.computeBoundingSphere();
+  group.add(tieInst, railInst);
+
+  // Harbor Central Train Station (south loop)
+  const station = new THREE.Group();
+  station.position.set(0, 0, RAIL_RZ);
+  const plat = new THREE.Mesh(track(new THREE.BoxGeometry(26, 0.6, 8)), concreteMat);
+  plat.position.set(0, 0.3, 5.5);
+  const canopy = new THREE.Mesh(track(new THREE.BoxGeometry(24, 0.4, 7)), boatAccentMat);
+  canopy.position.set(0, 4.6, 5.5);
+  const signStrip = new THREE.Mesh(track(new THREE.BoxGeometry(14, 0.6, 0.4)), neonCyanMat);
+  signStrip.position.set(0, 4.8, 2.0);
+  station.add(plat, canopy, signStrip);
+  group.add(station);
+
+  // 3-Car Express Train
+  const trainCars = [];
+  const locoGeo = track(new THREE.BoxGeometry(2.6, 2.8, 9.5));
+  const coachGeo = track(new THREE.BoxGeometry(2.5, 2.6, 8.8));
+  for (let i = 0; i < 3; i++) {
+    const car = new THREE.Group();
+    const body = new THREE.Mesh(i === 0 ? locoGeo : coachGeo, i === 0 ? beaconRedMat : boatHullMat);
+    body.position.y = 1.8;
+    car.add(body);
+    if (i === 0) {
+      const hl = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 0.5, 0.3)), warmGlowMat);
+      hl.position.set(0, 1.4, 4.8);
+      car.add(hl);
+    }
+    group.add(car);
+    trainCars.push(car);
+  }
+
+  // 17. Animated City Patrol Helicopter
+  const heli = new THREE.Group();
+  const hBody = new THREE.Mesh(track(new THREE.BoxGeometry(2.2, 1.8, 5.2)), boatAccentMat);
+  const hTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 0.6, 4.2)), boatHullMat);
+  hTail.position.set(0, 0.4, -4.2);
+  const hSkidGeo = track(new THREE.BoxGeometry(0.2, 0.2, 4.4));
+  for (const sx of [-1.0, 1.0]) {
+    const skid = new THREE.Mesh(hSkidGeo, steelMat);
+    skid.position.set(sx, -1.2, 0);
+    heli.add(skid);
+  }
+  const mainRotor = new THREE.Mesh(track(new THREE.BoxGeometry(9.5, 0.12, 0.45)), steelMat);
+  mainRotor.position.y = 1.25;
+  const tailRotor = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 1.8, 0.25)), steelMat);
+  tailRotor.position.set(0.35, 0.6, -6.1);
+  const hLight = new THREE.Mesh(track(new THREE.SphereGeometry(0.32, 6, 6)), warmGlowMat);
+  hLight.position.set(0, -0.95, 2.2);
+  heli.add(hBody, hTail, mainRotor, tailRotor, hLight);
+  group.add(heli);
+
+  // 18. Solar Panel Farm, Municipal Water Tower & Power Transmission Pylons
+  const solarGeo = track(new THREE.BoxGeometry(5.5, 0.2, 3.6));
+  const solarMat = track(new THREE.MeshStandardMaterial({ color: '#1d4ed8', roughness: 0.2, metalness: 0.75 }));
+  const solarInst = new THREE.InstancedMesh(solarGeo, solarMat, 18);
+  let sIdx = 0;
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 6; col++) {
+      const sx = -205 + row * 8.5;
+      const sz = -28 + col * 6.5;
+      const sy = Math.max(0, getTerrainHeightAt(sx, sz));
+      dummy.position.set(sx, sy + 1.4, sz);
+      dummy.rotation.set(0.35, 0.3, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      solarInst.setMatrixAt(sIdx++, dummy.matrix);
+    }
+  }
+  solarInst.computeBoundingSphere();
+  group.add(solarInst);
+
+  // Municipal Water Tower (SW residential district)
+  const waterTower = new THREE.Group();
+  waterTower.position.set(-116, 0, 96);
+  const wtLegGeo = track(new THREE.CylinderGeometry(0.25, 0.35, 16, 6));
+  for (const lx of [-2.2, 2.2]) {
+    for (const lz of [-2.2, 2.2]) {
+      const leg = new THREE.Mesh(wtLegGeo, steelMat);
+      leg.position.set(lx, 8, lz);
+      waterTower.add(leg);
+    }
+  }
+  const wtTank = new THREE.Mesh(track(new THREE.CylinderGeometry(4.2, 4.2, 5.2, 14)), boatHullMat);
+  wtTank.position.y = 18;
+  const wtCap = new THREE.Mesh(track(new THREE.ConeGeometry(4.5, 2.4, 14)), boatAccentMat);
+  wtCap.position.y = 21.8;
+  waterTower.add(wtTank, wtCap);
+  group.add(waterTower);
+
+  // High-Voltage Power Pylons (4 instanced towers)
+  const pylonBodyGeo = track(new THREE.CylinderGeometry(0.5, 2.2, 24, 4));
+  const pylonInst = new THREE.InstancedMesh(pylonBodyGeo, steelMat, 4);
+  for (let i = 0; i < 4; i++) {
+    const px = -195 + i * 24;
+    const pz = -58;
+    const py = Math.max(0, getTerrainHeightAt(px, pz));
+    dummy.position.set(px, py + 12, pz);
+    dummy.rotation.set(0, Math.PI * 0.25, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    pylonInst.setMatrixAt(i, dummy.matrix);
+  }
+  pylonInst.computeBoundingSphere();
+  group.add(pylonInst);
+
   function update(time, isNight = false, isLow = false) {
     // Rotate Ferris wheel & keep cabins upright
     wheelSpinner.rotation.z = time * 0.14;
@@ -634,6 +778,27 @@ export function buildWorldLandmarks() {
       sm.mesh.rotation.y = time * 2.2 + i;
       sm.mesh.position.y = sm.y + Math.sin(time * 3.0 + i) * 0.45;
     }
+
+    // Move 3-Car Express Train smoothly around perimeter railway
+    const trainU = (time * 0.025) % 1;
+    for (let c = 0; c < trainCars.length; c++) {
+      const cu = (trainU - c * 0.013 + 1) % 1;
+      const p0 = railPointAt(cu);
+      const p1 = railPointAt((cu + 0.004) % 1);
+      trainCars[c].position.set(p0.x, 0.25, p0.z);
+      trainCars[c].rotation.y = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+    }
+
+    // Patrol Helicopter figure-8 over city, port, and airport
+    const ha = time * 0.22;
+    const hx = Math.sin(ha) * 95;
+    const hz = Math.sin(ha * 2) * 55 - 10;
+    const hdx = Math.cos(ha) * 95 * 0.22;
+    const hdz = Math.cos(ha * 2) * 55 * 0.44;
+    heli.position.set(hx, 38 + Math.sin(time * 1.3) * 2.0, hz);
+    heli.rotation.set(0.14, Math.atan2(hdx, hdz), 0);
+    mainRotor.rotation.y = time * 22;
+    tailRotor.rotation.x = time * 28;
 
     // Birds circling overhead
     birdMesh.visible = !isLow;
