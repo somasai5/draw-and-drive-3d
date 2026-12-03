@@ -22,7 +22,7 @@ export class GraphicsManager {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const saved = typeof window !== 'undefined' ? localStorage.getItem(QUALITY_STORAGE_KEY) : null;
     this.tier = QUALITY_PRESETS[saved] ? saved : 'high';

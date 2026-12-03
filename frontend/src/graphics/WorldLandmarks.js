@@ -341,6 +341,22 @@ export function buildWorldLandmarks() {
 
   const dummy = new THREE.Object3D();
 
+  // 10. Floating Harbor Channel Buoys (single InstancedMesh)
+  const BUOY_COUNT = 8;
+  const buoyGeo = track(new THREE.CylinderGeometry(0.45, 0.85, 2.2, 8));
+  const buoyMat = track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.4, metalness: 0.1 }));
+  const buoyMesh = new THREE.InstancedMesh(buoyGeo, buoyMat, BUOY_COUNT);
+  const bCol = new THREE.Color();
+  const buoySpots = [
+    [-115, -148, '#ef4444'], [-65, -142, '#22c55e'], [-15, -145, '#ef4444'], [35, -142, '#22c55e'],
+    [148, -95, '#ef4444'], [152, -45, '#22c55e'], [155, 5, '#ef4444'], [158, 55, '#22c55e'],
+  ];
+  for (let i = 0; i < BUOY_COUNT; i++) {
+    buoyMesh.setColorAt(i, bCol.set(buoySpots[i][2]));
+  }
+  buoyMesh.computeBoundingSphere();
+  group.add(buoyMesh);
+
   function update(time, isNight = false, isLow = false) {
     // Rotate Ferris wheel & keep cabins upright
     wheelSpinner.rotation.z = time * 0.14;
@@ -370,6 +386,17 @@ export function buildWorldLandmarks() {
       b.mesh.rotation.y = Math.atan2(dx, dz);
       b.mesh.rotation.z = Math.sin(time * 1.8 + b.phase) * 0.04;
     }
+
+    // Bobbing harbor channel buoys
+    for (let i = 0; i < BUOY_COUNT; i++) {
+      const [bx, bz] = buoySpots[i];
+      dummy.position.set(bx, 0.45 + Math.sin(time * 2.4 + i) * 0.16, bz);
+      dummy.rotation.set(Math.sin(time * 1.9 + i) * 0.08, 0, Math.cos(time * 2.1 + i) * 0.08);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      buoyMesh.setMatrixAt(i, dummy.matrix);
+    }
+    buoyMesh.instanceMatrix.needsUpdate = true;
 
     // Birds circling overhead
     birdMesh.visible = !isLow;
