@@ -55,6 +55,8 @@ const TOOL_TABS = {
   ],
   stunts: [
     { id: 'megaramp', label: 'MEGA RAMP', icon: '🚀' },
+    { id: 'jumppad', label: 'JUMP PAD', icon: '💨' },
+    { id: 'sweeper', label: 'SWEEPER', icon: '🔄' },
     { id: 'ring', label: 'SKY RING', icon: '⭕' },
     { id: 'crate', label: 'BARREL STACK', icon: '🛢' },
     { id: 'barrier', label: 'BARRIER', icon: '🚧' },
@@ -73,6 +75,8 @@ const TOOL_HINTS = {
   skyscraper: '🏢 Tap anywhere to build a Glass Skyscraper',
   helipad: '🚁 Tap anywhere to place a Helipad Skyscraper (land on top!)',
   megaramp: '🚀 Tap anywhere to place a 16m Mega Launch Ramp',
+  jumppad: '💨 Tap anywhere to place a Vertical Air Jump Pad (+250 pts)',
+  sweeper: '🔄 Tap anywhere to place a Spinning Stunt Sweeper Hazard',
   tower: '🗼 Tap anywhere to build a Spire Tower',
   plaza: '🏛 Tap anywhere to place a City Plaza',
   park: '🌲 Tap anywhere to place a Pine Nature Park',

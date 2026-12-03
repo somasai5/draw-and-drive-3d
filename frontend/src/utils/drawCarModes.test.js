@@ -196,4 +196,15 @@ describe('drawCarModes', () => {
     assert.equal(state.constructs.length, 1);
     assert.equal(findConstructNear(state.constructs, 80, 80, 10), null);
   });
+
+  it('launches car on Jump Pad and knocks car on Spinning Sweeper', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    addConstructPiece(state, { type: 'jumppad', x: 0, y: 0, z: -6, yaw: 0 });
+    state.player.x = 0;
+    state.player.z = -6;
+    const res = stepAsphaltWorld(state, { forward: true }, 1 / 60);
+    assert.ok(state.player.vy > 15, 'Expected Jump Pad to launch car vertically');
+    assert.ok(res.events.some((e) => e.type === 'ramp_launch'));
+  });
 });

@@ -10,7 +10,7 @@ const MAX_PIECES_PER_ROOM = 400;
 const MAX_ROAD_POINTS = 250;
 const TRACKS_FILE = path.join(__dirname, 'tracks.json');
 const ALLOWED_TYPES = new Set([
-  'road', 'ramp', 'megaramp', 'bridge', 'boost', 'loop', 'tunnel',
+  'road', 'ramp', 'megaramp', 'bridge', 'boost', 'jumppad', 'sweeper', 'loop', 'tunnel',
   'skyscraper', 'tower', 'helipad', 'plaza', 'park', 'fountain', 'streetlight',
   'ring', 'crate', 'barrier', 'startline', 'checkpoint', 'grandstand', 'paddock',
 ]);

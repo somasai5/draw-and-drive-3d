@@ -105,6 +105,8 @@ export function getPieceFootprint(piece) {
   if (type === 'tunnel') return { hw: 4.0, hd: 9.0, h: 6.1, base };
   if (type === 'loop') return { hw: 3.5, hd: 9.5, h: 19, base };
   if (type === 'boost') return { hw: 2.6, hd: 4.2, h: 0.3, base };
+  if (type === 'jumppad') return { hw: 3.0, hd: 3.0, h: 0.5, base };
+  if (type === 'sweeper') return { hw: 4.8, hd: 4.8, h: 2.4, base };
   if (type === 'barrier') return { hw: 2.2, hd: 0.6, h: 1.0, base };
   if (type === 'crate') return { hw: 1.5, hd: 1.5, h: 2.2, base };
   if (type === 'streetlight') return { hw: 0.7, hd: 0.7, h: 7.5, base };
@@ -697,6 +699,31 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
       r.vx += fwdX * 9;
       r.vz += fwdZ * 9;
       events.push({ type: 'boost_pad' });
+    } else if (c.type === 'jumppad') {
+      if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
+      else if (Math.hypot(r.x - c.x, r.z - c.z) < 3.4 && Math.abs(r.y - (c.y || 0)) < 1.8) {
+        c.cooldown = 0.65;
+        r.vy = 18.5;
+        r.grounded = false;
+        r.nitro = Math.min(r.maxNitro || 100, r.nitro + 25);
+        state.stuntScore += 250;
+        state.lastStuntLabel = 'JUMP PAD +250';
+        events.push({ type: 'ramp_launch' });
+      }
+    } else if (c.type === 'sweeper') {
+      if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
+      else if (Math.hypot(r.x - c.x, r.z - c.z) < 4.8 && Math.abs(r.y - (c.y || 0)) < 2.2) {
+        c.cooldown = 0.7;
+        const dx = r.x - c.x || 1;
+        const dz = r.z - c.z || 1;
+        const d = Math.hypot(dx, dz) || 1;
+        r.vx = (dx / d) * 14;
+        r.vz = (dz / d) * 14;
+        r.vy = 6.5;
+        r.grounded = false;
+        state.lastStuntLabel = 'SWEEPER HIT!';
+        events.push({ type: 'smash_bonus' });
+      }
     } else if (c.type === 'loop' && r.grounded && r.speed > 13 && Math.hypot(r.x - c.x, r.z - c.z) < 4.5) {
       r._activeLoopId = c.id;
       r._loopProgress = 0.05;
@@ -824,6 +851,24 @@ export function stepInteractiveObjects(state, safeDt) {
         state.stuntScore += 500;
         state.lastStuntLabel = 'SKY RING +500';
         events.push({ type: 'ring_bonus' });
+      }
+    } else if (c.type === 'jumppad') {
+      if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
+      else if (Math.hypot(r.x - c.x, r.z - c.z) < 3.4 && Math.abs(r.y - (c.y || 0)) < 1.8) {
+        c.cooldown = 0.65;
+        r.vy = 18.5;
+        r.grounded = false;
+        r.nitro = Math.min(r.maxNitro || 100, r.nitro + 25);
+        state.stuntScore += 250;
+        state.lastStuntLabel = 'JUMP PAD +250';
+        events.push({ type: 'ramp_launch' });
+      }
+    } else if (c.type === 'sweeper') {
+      if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
+      else if (Math.hypot(r.x - c.x, r.z - c.z) < 4.8 && Math.abs(r.y - (c.y || 0)) < 2.2) {
+        c.cooldown = 0.7;
+        state.lastStuntLabel = 'SWEEPER HIT!';
+        events.push({ type: 'smash_bonus' });
       }
     }
   }

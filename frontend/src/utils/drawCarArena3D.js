@@ -203,6 +203,41 @@ function buildConstructMesh(c, mats, gltfModels = null) {
 
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'jumppad') {
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 3.2, 0.28, 12), mats.steel);
+    base.position.y = 0.14;
+    grp.add(base);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.34, 12), mats.cyanStrip);
+    pad.position.y = 0.16;
+    grp.add(pad);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.14, 8, 20), mats.cyanStrip);
+    halo.rotation.x = Math.PI * 0.5;
+    halo.position.y = 0.75;
+    grp.add(halo);
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'sweeper') {
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.0, 2.2, 12), mats.concrete);
+    hub.position.y = 1.1;
+    hub.castShadow = true;
+    grp.add(hub);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.78, 10, 8), mats.amber);
+    cap.position.y = 2.3;
+    grp.add(cap);
+    const armGroup = new THREE.Group();
+    armGroup.position.y = 1.05;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.55, 0.55), mats.amber);
+    arm.castShadow = true;
+    armGroup.add(arm);
+    for (const sx of [-4.4, 4.4]) {
+      const tip = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.75, 0.75), mats.cyanStrip);
+      tip.position.x = sx;
+      armGroup.add(tip);
+    }
+    grp.add(armGroup);
+    grp.userData.spinnerArm = armGroup;
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'boost') {
     const bw = c.width || 4.5;
     const bl = c.length || 6.5;
@@ -2104,6 +2139,9 @@ export class DrawCarArena3D {
         mesh.position.set(c.x, c.y || 0, c.z);
         mesh.rotation.x += 0.14;
         mesh.rotation.z += 0.1;
+      }
+      if (c.type === 'sweeper' && mesh.userData.spinnerArm) {
+        mesh.userData.spinnerArm.rotation.y += 0.045;
       }
     }
   }
