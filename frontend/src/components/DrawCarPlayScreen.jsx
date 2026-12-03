@@ -10,6 +10,7 @@ import {
   removeConstructNear,
   resolveCarCollision,
   respawnCar,
+  smoothRoadPoints,
   snapCoord,
   snapToRoadEndpoint,
   stepAsphaltWorld,
@@ -153,6 +154,8 @@ export default function DrawCarPlayScreen({
   const [buildTool, setBuildTool] = useState('road');
   const [roadWidth, setRoadWidth] = useState(6.4);
   const roadWidthRef = useRef(6.4);
+  const [smoothRoads, setSmoothRoads] = useState(true);
+  const smoothRoadsRef = useRef(true);
   const [buildHeight, setBuildHeight] = useState(0);
   const [yawDeg, setYawDeg] = useState(0);
   const [snapGrid, setSnapGrid] = useState(true);
@@ -872,7 +875,7 @@ export default function DrawCarPlayScreen({
       const last = pts[pts.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.z - last.z) >= 2.2) {
         pts.push({ x: pt.x, y: elevY + 0.16, z: pt.z });
-        arenaRef.current.setPreviewStroke(pts);
+        arenaRef.current.setPreviewStroke(smoothRoadsRef.current ? smoothRoadPoints(pts) : pts);
       }
     } else {
       if (lineBrushRef.current.active && (tool === 'barrier' || tool === 'streetlight' || tool === 'crate')) {
@@ -910,7 +913,8 @@ export default function DrawCarPlayScreen({
     arenaRef.current?.setPreviewStroke([]);
     if (pts.length >= 2) {
       pts[pts.length - 1] = snapToRoadEndpoint(stateRef.current.constructs, pts[pts.length - 1], 7.5, pts);
-      const road = { type: 'road', points: pts, width: roadWidthRef.current };
+      const finalPts = smoothRoadsRef.current ? smoothRoadPoints(pts) : pts;
+      const road = { type: 'road', points: finalPts, width: roadWidthRef.current };
       if (isOnline) {
         onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: road });
       } else {
@@ -1615,6 +1619,20 @@ export default function DrawCarPlayScreen({
                           {rw.lbl}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        className={`dc-tool-btn ${smoothRoads ? 'dc-tool-btn--active' : ''}`}
+                        onClick={() => {
+                          sounds.playClick();
+                          setSmoothRoads((s) => {
+                            const next = !s;
+                            smoothRoadsRef.current = next;
+                            return next;
+                          });
+                        }}
+                      >
+                        〰 Smooth
+                      </button>
                     </div>
                   )}
                   <button

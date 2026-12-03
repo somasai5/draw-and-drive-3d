@@ -11,6 +11,7 @@ import {
   respawnCar,
   sampleGhostPose,
   sampleSurfaceAt,
+  smoothRoadPoints,
   snapCoord,
   stepAsphaltWorld,
   undoConstructPiece,
@@ -169,5 +170,18 @@ describe('drawCarModes', () => {
     assert.ok(state.race.bestSamples.length >= 2, 'Expected best-lap ghost samples');
     const ghost = sampleGhostPose(state.race, state.time + 0.5);
     assert.ok(ghost !== null, 'Expected interpolated ghost pose during next lap');
+  });
+
+  it('smooths hand-drawn road strokes with centripetal Catmull-Rom while preserving endpoints', () => {
+    const raw = [
+      { x: 0, y: 0.16, z: 0 },
+      { x: 10, y: 0.16, z: -2 },
+      { x: 12, y: 0.16, z: -14 },
+      { x: 24, y: 0.16, z: -18 },
+    ];
+    const smoothed = smoothRoadPoints(raw);
+    assert.ok(smoothed.length > raw.length, 'Expected interpolated curve points');
+    assert.deepEqual(smoothed[0], raw[0]);
+    assert.deepEqual(smoothed[smoothed.length - 1], raw[raw.length - 1]);
   });
 });

@@ -978,6 +978,74 @@ export function snapToRoadEndpoint(constructs, pt, maxDist = 7.5, extraPts = nul
 }
 
 /**
+ * Centripetal Catmull-Rom spline smoothing for hand-drawn road strokes.
+ * Eliminates jagged corners without overshooting, preserves exact start/end points,
+ * and caps output length safely below MAX_ROAD_POINTS (250).
+ */
+export function smoothRoadPoints(rawPts, maxPoints = 200) {
+  if (!Array.isArray(rawPts) || rawPts.length < 3) return rawPts || [];
+  const pts = rawPts;
+  const n = pts.length;
+  const sub = n > 50 ? 2 : 3;
+  const out = [];
+
+  const tj = (ti, p0, p1) => {
+    const dx = p1.x - p0.x;
+    const dy = (p1.y || 0) - (p0.y || 0);
+    const dz = p1.z - p0.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    return ti + Math.pow(Math.max(0.05, d), 0.5);
+  };
+
+  for (let i = 0; i < n - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(n - 1, i + 2)];
+
+    const t0 = 0;
+    const t1 = tj(t0, p0, p1);
+    const t2 = tj(t1, p1, p2);
+    const t3 = tj(t2, p2, p3);
+
+    for (let s = 0; s < sub; s++) {
+      const t = t1 + ((t2 - t1) * s) / sub;
+      const interp = (a, b, ta, tb) => {
+        const denom = tb - ta;
+        if (Math.abs(denom) < 1e-5) return a;
+        const w = (t - ta) / denom;
+        return {
+          x: a.x + (b.x - a.x) * w,
+          y: (a.y || 0.16) + ((b.y || 0.16) - (a.y || 0.16)) * w,
+          z: a.z + (b.z - a.z) * w,
+        };
+      };
+      const A1 = interp(p0, p1, t0, t1);
+      const A2 = interp(p1, p2, t1, t2);
+      const A3 = interp(p2, p3, t2, t3);
+      const B1 = interp(A1, A2, t0, t2);
+      const B2 = interp(A2, A3, t1, t3);
+      const C = interp(B1, B2, t1, t2);
+      out.push({
+        x: Number(C.x.toFixed(2)),
+        y: Number(C.y.toFixed(2)),
+        z: Number(C.z.toFixed(2)),
+      });
+    }
+  }
+  const last = pts[n - 1];
+  out.push({ x: last.x, y: last.y ?? 0.16, z: last.z });
+  out[0] = { x: pts[0].x, y: pts[0].y ?? 0.16, z: pts[0].z };
+
+  if (out.length <= maxPoints) return out;
+  const sampled = [out[0]];
+  const step = (out.length - 1) / (maxPoints - 1);
+  for (let i = 1; i < maxPoints - 1; i++) sampled.push(out[Math.round(i * step)]);
+  sampled.push(out[out.length - 1]);
+  return sampled;
+}
+
+/**
  * Generate non-overlapping streetlights, grandstands, parks, and skyline towers around existing roads.
  */
 export function autoDecorateCity(constructs) {
