@@ -163,6 +163,7 @@ export default function DrawCarPlayScreen({
   const [timeOfDay, setTimeOfDay] = useState('noon');
   const [dayNightSpeed, setDayNightSpeed] = useState(0);
   const [weather, setWeather] = useState('clear');
+  const [roadTheme, setRoadTheme] = useState('asphalt');
   const [quality, setQuality] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('dc_quality_tier') : null) || 'high');
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
@@ -1206,6 +1207,30 @@ export default function DrawCarPlayScreen({
                             }}
                           >
                             {w.lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="dc-pop-row">
+                      <span className="dc-pop-lbl">Road Surface</span>
+                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                        {[
+                          { id: 'asphalt', lbl: 'Asphalt' },
+                          { id: 'neon', lbl: 'Neon' },
+                          { id: 'orange', lbl: 'Stunt' },
+                          { id: 'dirt', lbl: 'Dirt' },
+                        ].map((rt) => (
+                          <button
+                            key={rt.id}
+                            type="button"
+                            className={`dc-seg-btn ${roadTheme === rt.id ? 'dc-seg-btn--active' : ''}`}
+                            onClick={() => {
+                              setRoadTheme(rt.id);
+                              arenaRef.current?.setRoadTheme(rt.id);
+                              sounds.playClick();
+                            }}
+                          >
+                            {rt.lbl}
                           </button>
                         ))}
                       </div>

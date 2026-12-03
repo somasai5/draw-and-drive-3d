@@ -934,8 +934,10 @@ export class DrawCarArena3D {
       polygonOffsetUnits: -2,
     });
     asphaltMat.userData.uWetness = { value: 0 };
+    asphaltMat.userData.uRoadTheme = { value: 0 };
     asphaltMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWetness = asphaltMat.userData.uWetness;
+      shader.uniforms.uRoadTheme = asphaltMat.userData.uRoadTheme;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vRoadWorldPos;')
         .replace(
@@ -943,12 +945,14 @@ export class DrawCarArena3D {
           '#include <worldpos_vertex>\nvRoadWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uWetness;\nvarying vec3 vRoadWorldPos;')
+        .replace('#include <common>', '#include <common>\nuniform float uWetness;\nuniform float uRoadTheme;\nvarying vec3 vRoadWorldPos;')
         .replace(
           '#include <roughnessmap_fragment>',
           `#include <roughnessmap_fragment>
           float puddleNoise = sin(vRoadWorldPos.x * 0.17) * cos(vRoadWorldPos.z * 0.19) + 0.5 * sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.37);
           float puddleMask = smoothstep(0.15, 0.75, puddleNoise) * uWetness;
+          if (uRoadTheme > 1.5 && uRoadTheme < 2.5) roughnessFactor = 0.38;
+          else if (uRoadTheme > 2.5) roughnessFactor = 0.96;
           roughnessFactor = mix(roughnessFactor, 0.05, puddleMask);`
         )
         .replace(
@@ -956,15 +960,45 @@ export class DrawCarArena3D {
           `#include <color_fragment>
           float laneU = fract(vMapUv.x);
           float laneWear = exp(-pow((laneU - 0.28) * 7.0, 2.0)) + exp(-pow((laneU - 0.72) * 7.0, 2.0));
-          diffuseColor.rgb *= (1.0 - clamp(laneWear, 0.0, 1.0) * 0.16);
-          // Crisp solid white edge lines + dashed yellow center lane
           float edgeLine = smoothstep(0.055, 0.04, laneU) + smoothstep(0.945, 0.96, laneU);
           float dashMask = step(0.42, fract(vMapUv.y * 0.65));
           float centerLine = smoothstep(0.022, 0.012, abs(laneU - 0.5)) * dashMask;
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.96, 0.98), clamp(edgeLine, 0.0, 1.0) * 0.85);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.78, 0.22), clamp(centerLine, 0.0, 1.0) * 0.9);
+
+          if (uRoadTheme > 0.5 && uRoadTheme < 1.5) {
+            // Neon Synthwave Grid
+            float gridX = smoothstep(0.03, 0.0, abs(fract(laneU * 4.0) - 0.5) - 0.46);
+            float gridY = smoothstep(0.04, 0.0, abs(fract(vMapUv.y * 0.8) - 0.5) - 0.45);
+            diffuseColor.rgb = vec3(0.04, 0.06, 0.12);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.32, 0.48), max(gridX, gridY) * 0.55);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.22, 0.78, 0.98), clamp(edgeLine, 0.0, 1.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.28, 0.62), clamp(centerLine, 0.0, 1.0));
+          } else if (uRoadTheme > 1.5 && uRoadTheme < 2.5) {
+            // Stunt Track Orange
+            diffuseColor.rgb = vec3(0.86, 0.34, 0.06) * (0.94 + 0.06 * sin(vRoadWorldPos.x * 0.5));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.96, 0.92), clamp(edgeLine + centerLine, 0.0, 1.0) * 0.9);
+          } else if (uRoadTheme > 2.5) {
+            // Rally Dirt / Gravel
+            diffuseColor.rgb = mix(vec3(0.45, 0.33, 0.20), vec3(0.32, 0.23, 0.14), clamp(laneWear, 0.0, 1.0));
+          } else {
+            // Classic PBR Asphalt
+            diffuseColor.rgb *= (1.0 - clamp(laneWear, 0.0, 1.0) * 0.16);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.96, 0.98), clamp(edgeLine, 0.0, 1.0) * 0.85);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.78, 0.22), clamp(centerLine, 0.0, 1.0) * 0.9);
+          }
           float puddleDark = smoothstep(0.15, 0.75, sin(vRoadWorldPos.x * 0.17) * cos(vRoadWorldPos.z * 0.19) + 0.5 * sin((vRoadWorldPos.x + vRoadWorldPos.z) * 0.37)) * uWetness;
           diffuseColor.rgb *= (1.0 - puddleDark * 0.35);`
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          if (uRoadTheme > 0.5 && uRoadTheme < 1.5) {
+            float eU = fract(vMapUv.x);
+            float eEdge = smoothstep(0.055, 0.04, eU) + smoothstep(0.945, 0.96, eU);
+            float eDash = step(0.42, fract(vMapUv.y * 0.65));
+            float eCenter = smoothstep(0.022, 0.012, abs(eU - 0.5)) * eDash;
+            totalEmissiveRadiance += vec3(0.15, 0.72, 0.98) * clamp(eEdge, 0.0, 1.0) * 0.75;
+            totalEmissiveRadiance += vec3(0.95, 0.25, 0.58) * clamp(eCenter, 0.0, 1.0) * 0.75;
+          }`
         );
     };
 
@@ -1575,6 +1609,13 @@ export class DrawCarArena3D {
       const base = TIME_OF_DAY_PRESETS[this.timeOfDay] || TIME_OF_DAY_PRESETS.noon;
       this.scene.fog.near = isFog ? 40 : isRain ? 130 : base.fogNear;
       this.scene.fog.far = isFog ? 340 : isRain ? 680 : base.fogFar;
+    }
+  }
+
+  setRoadTheme(theme = 'asphalt') {
+    const map = { asphalt: 0, neon: 1, orange: 2, dirt: 3 };
+    if (this.constructMats?.asphalt?.userData?.uRoadTheme) {
+      this.constructMats.asphalt.userData.uRoadTheme.value = map[theme] ?? 0;
     }
   }
 
