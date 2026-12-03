@@ -5,6 +5,7 @@ import {
   addConstructPiece,
   clearConstructs,
   createAsphaltState,
+  findConstructNear,
   getStackHeightAt,
   loadBlueprint,
   resolveCarCollision,
@@ -183,5 +184,16 @@ describe('drawCarModes', () => {
     assert.ok(smoothed.length > raw.length, 'Expected interpolated curve points');
     assert.deepEqual(smoothed[0], raw[0]);
     assert.deepEqual(smoothed[smoothed.length - 1], raw[raw.length - 1]);
+  });
+
+  it('finds nearest placed construct for Eyedropper Quick-Clone without removing it', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    addConstructPiece(state, { type: 'ramp', x: 14, y: 3, z: -20, yaw: 1.57 });
+    const found = findConstructNear(state.constructs, 16, -21, 10);
+    assert.ok(found && found.type === 'ramp');
+    assert.equal(found.y, 3);
+    assert.equal(state.constructs.length, 1);
+    assert.equal(findConstructNear(state.constructs, 80, 80, 10), null);
   });
 });

@@ -210,6 +210,22 @@ export function undoConstructPiece(state) {
   return state.constructs.pop() || null;
 }
 
+export function findConstructNear(constructs, x, z, maxDist = 10) {
+  let best = null;
+  let bestD = maxDist;
+  for (let i = (constructs || []).length - 1; i >= 0; i--) {
+    const c = constructs[i];
+    if (c.type === 'road') continue;
+    if (typeof c.x !== 'number' || typeof c.z !== 'number') continue;
+    const d = Math.hypot(c.x - x, c.z - z);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
 export function removeConstructNear(state, x, z, maxDist = 7) {
   let bestIdx = -1;
   let bestD = maxDist;

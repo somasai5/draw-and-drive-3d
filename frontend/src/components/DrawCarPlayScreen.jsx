@@ -4,6 +4,7 @@ import {
   autoDecorateCity,
   clearConstructs,
   createAsphaltState,
+  findConstructNear,
   generateProceduralTrack,
   getStackHeightAt,
   loadBlueprint,
@@ -85,6 +86,7 @@ const TOOL_HINTS = {
   startline: '🏁 Place a Start/Finish Gate to time laps and race your Ghost!',
   checkpoint: '🚩 Place Checkpoints along your track before crossing Start/Finish',
   pan: '✋ Drag anywhere to move the camera across your city',
+  pick: '💉 Tap any placed piece (or Alt+Click) to clone its type, height & angle',
   erase: '🧹 Tap any road, building, or ramp to erase it',
 };
 
@@ -213,7 +215,7 @@ export default function DrawCarPlayScreen({
 
   useEffect(() => {
     buildToolRef.current = buildTool;
-    if (buildTool === 'road' || buildTool === 'pan' || buildTool === 'erase') {
+    if (buildTool === 'road' || buildTool === 'pan' || buildTool === 'erase' || buildTool === 'pick') {
       arenaRef.current?.setGhostPreview(null);
     }
   }, [buildTool]);
@@ -333,6 +335,7 @@ export default function DrawCarPlayScreen({
       return;
     }
     if (buildModeRef.current) {
+      if (k === 'i') { setBuildTool('pick'); sounds.playClick(); return; }
       if (e.key === 'PageUp') setBuildHeight((h) => Math.min(80, Number((h + 0.5).toFixed(1))));
       if (e.key === 'PageDown') setBuildHeight((h) => Math.max(0, Number((h - 0.5).toFixed(1))));
       if (k === '1') arenaRef.current?.setBuildAnglePreset('top');
@@ -813,6 +816,27 @@ export default function DrawCarPlayScreen({
       return;
     }
 
+    if (tool === 'pick' || e.altKey) {
+      const found = findConstructNear(st.constructs, pt.x, pt.z, 10);
+      if (found) {
+        for (const [tabKey, list] of Object.entries(TOOL_TABS)) {
+          if (list.some((item) => item.id === found.type)) {
+            setActiveTab(tabKey);
+            break;
+          }
+        }
+        setBuildTool(found.type);
+        setBuildHeight(Number((found.y || 0).toFixed(1)));
+        const deg = ((Math.round(((found.yaw || 0) * 180) / Math.PI) % 360) + 360) % 360;
+        setYawDeg(deg);
+        sounds.playLockIn();
+        showToast(`💉 Cloned ${found.type} (${Number((found.y || 0).toFixed(1))}m · ${deg}°)`);
+      } else {
+        showToast('No piece near cursor to clone');
+      }
+      return;
+    }
+
     if (tool === 'road') {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       drawingRef.current = true;
@@ -869,7 +893,7 @@ export default function DrawCarPlayScreen({
     if (!pt) return;
 
     const tool = buildToolRef.current;
-    if (tool === 'erase' || tool === 'pan') return;
+    if (tool === 'erase' || tool === 'pan' || tool === 'pick') return;
     if (tool === 'road') {
       if (!drawingRef.current) return;
       const pts = drawPtsRef.current;
@@ -1666,6 +1690,13 @@ export default function DrawCarPlayScreen({
                     onClick={() => { sounds.playClick(); setBuildTool('pan'); }}
                   >
                     ✋ Pan
+                  </button>
+                  <button
+                    type="button"
+                    className={`dc-tool-btn ${buildTool === 'pick' ? 'dc-tool-btn--active' : ''}`}
+                    onClick={() => { sounds.playClick(); setBuildTool('pick'); }}
+                  >
+                    💉 Pick
                   </button>
                   <button
                     type="button"
