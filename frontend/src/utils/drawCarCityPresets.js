@@ -416,6 +416,18 @@ export const STARTER_BLUEPRINTS = {
 
 function buildOverdriveCityPieces() {
   const pieces = [];
+  // Sweeping outer perimeter boulevard ring (like the Grand City Ring)
+  pieces.push({
+    type: 'road',
+    width: 9.2,
+    points: [
+      { x: -112, y: 0.16, z: 112 },
+      { x: 112, y: 0.16, z: 112 },
+      { x: 112, y: 0.16, z: -112 },
+      { x: -112, y: 0.16, z: -112 },
+      { x: -112, y: 0.16, z: 112 },
+    ],
+  });
   const avenues = [-72, -24, 24, 72];
   // Intersecting 4x4 North-South and East-West avenues with painted lanes
   for (const x of avenues) {

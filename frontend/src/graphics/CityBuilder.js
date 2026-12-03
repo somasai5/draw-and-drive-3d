@@ -23,7 +23,16 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
   const podiumGeo = new THREE.BoxGeometry(1, 1, 1);
   const crownGeo = new THREE.BoxGeometry(1, 1, 1);
 
-  const bodies = new THREE.InstancedMesh(bodyGeo, glassMat, count);
+  // Clean architectural glass-facade material (no UV-skewed diagonal stripes on scaled boxes)
+  const cleanFacadeMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.28,
+    metalness: 0.48,
+    emissive: glassMat?.emissive ? glassMat.emissive.clone() : new THREE.Color('#1e293b'),
+    emissiveIntensity: 0.25,
+  });
+
+  const bodies = new THREE.InstancedMesh(bodyGeo, cleanFacadeMat, count);
   const podiums = new THREE.InstancedMesh(podiumGeo, concreteMat, count);
   const crowns = new THREE.InstancedMesh(crownGeo, steelMat, count);
 
@@ -40,14 +49,17 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
 
     let bx, bz, district;
     if (i < 75) {
-      // Waterfront Downtown & Commercial skyline wall across the harbor
+      // Far-shore Downtown & Commercial skyline cleanly across the harbor bay (never in water)
       bx = -230 + (i / 75) * 440 + (r1 - 0.5) * 16;
-      bz = -165 - r2 * 105;
+      bz = -345 - r2 * 70;
       district = Math.abs(bx) < 95 ? 'downtown' : 'commercial';
     } else {
-      // Left hillside Commercial & Residential district behind highway
-      bx = -138 - r1 * 130;
-      bz = -135 + ((i - 75) / 45) * 240;
+      // West landside Commercial & Residential district on paved avenue blocks
+      const cell = i - 75;
+      const gx = cell % 4;
+      const gz = Math.floor(cell / 4) % 4;
+      bx = -150 - gx * 36 + (r1 - 0.5) * 8;
+      bz = -110 + gz * 60 + (r2 - 0.5) * 20;
       district = r3 > 0.45 ? 'residential' : 'commercial';
     }
 
