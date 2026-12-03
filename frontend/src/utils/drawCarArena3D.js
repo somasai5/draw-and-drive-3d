@@ -13,7 +13,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { N8AOPass } from 'n8ao';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
@@ -800,7 +800,7 @@ export class DrawCarArena3D {
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY_PRESETS.high.maxPixelRatio));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.9;
     container.innerHTML = '';
@@ -869,7 +869,7 @@ export class DrawCarArena3D {
     };
     this.hdrEquirect = null;
     this.hdrEnvRT = null;
-    new RGBELoader().load('/env/sky_1k.hdr', (hdrTex) => {
+    new HDRLoader().load('/env/sky_1k.hdr', (hdrTex) => {
       if (!this.pmrem) {
         hdrTex.dispose();
         return;
@@ -1604,22 +1604,45 @@ export class DrawCarArena3D {
       this.panelBGroup.add(mound);
     }
 
-    // Paddock support trucks/trailers lined up behind the right-side grandstand pier
+    // Paddock support trucks/trailers lined up behind the right-side grandstand pier (instanced = 2 draw calls)
     const trailerGeo = new THREE.BoxGeometry(2.6, 2.4, 6.8);
     const cabGeo = new THREE.BoxGeometry(2.4, 2.0, 2.2);
     const trailerMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.55, metalness: 0.15 });
     const cabMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.45, metalness: 0.4 });
+    const trailerInst = new THREE.InstancedMesh(trailerGeo, trailerMat, 6);
+    const cabInst = new THREE.InstancedMesh(cabGeo, cabMat, 6);
+    trailerInst.castShadow = true;
+    cabInst.castShadow = true;
+    const dummy = new THREE.Object3D();
     for (let i = 0; i < 6; i++) {
       const tz = -62 + i * 16;
-      const tr = new THREE.Mesh(trailerGeo, trailerMat);
-      tr.position.set(24, 1.35, tz);
-      tr.castShadow = true;
-      this.panelBGroup.add(tr);
-      const cb = new THREE.Mesh(cabGeo, cabMat);
-      cb.position.set(24, 1.15, tz - 4.4);
-      cb.castShadow = true;
-      this.panelBGroup.add(cb);
+      dummy.position.set(24, 1.35, tz);
+      dummy.updateMatrix();
+      trailerInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(24, 1.15, tz - 4.4);
+      dummy.updateMatrix();
+      cabInst.setMatrixAt(i, dummy.matrix);
     }
+    trailerInst.computeBoundingSphere();
+    cabInst.computeBoundingSphere();
+    this.panelBGroup.add(trailerInst, cabInst);
+
+    // Instanced red/white pit-lane tire stacks (1 draw call)
+    const tireGeo = new THREE.TorusGeometry(0.42, 0.2, 6, 12);
+    tireGeo.rotateX(Math.PI * 0.5);
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0.05 });
+    const tireInst = new THREE.InstancedMesh(tireGeo, tireMat, 24);
+    const tCol = new THREE.Color();
+    for (let i = 0; i < 24; i++) {
+      const stack = Math.floor(i / 3);
+      const layer = i % 3;
+      dummy.position.set(9.2, 0.22 + layer * 0.36, -6 + stack * 3.2);
+      dummy.updateMatrix();
+      tireInst.setMatrixAt(i, dummy.matrix);
+      tireInst.setColorAt(i, tCol.set(stack % 2 === 0 ? '#ef4444' : '#f8fafc'));
+    }
+    tireInst.computeBoundingSphere();
+    this.panelBGroup.add(tireInst);
     this.scene.add(this.panelBGroup);
   }
 

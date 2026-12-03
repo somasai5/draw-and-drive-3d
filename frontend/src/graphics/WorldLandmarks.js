@@ -60,19 +60,25 @@ export function buildWorldLandmarks() {
     const cross = new THREE.Mesh(crossGeo, steelMat);
     cross.position.set(px, 44, 0);
     bridge.add(cross);
-
-    // Fan of stay cables
+  }
+  // Fan of stay cables (single InstancedMesh = 1 draw call for all 24 cables)
+  const cableInst = new THREE.InstancedMesh(cableGeo, steelMat, 24);
+  const instDummy = new THREE.Object3D();
+  let cIdx = 0;
+  for (const px of [-85, 85]) {
     for (const dx of [-55, -35, -18, 18, 35, 55]) {
       for (const pz of [-6.2, 6.2]) {
         const len = Math.hypot(dx, 32);
-        const cable = new THREE.Mesh(cableGeo, steelMat);
-        cable.scale.set(1, len, 1);
-        cable.position.set(px + dx * 0.5, 14 + 16, pz);
-        cable.rotation.z = Math.atan2(dx, 32);
-        bridge.add(cable);
+        instDummy.position.set(px + dx * 0.5, 30, pz);
+        instDummy.rotation.set(0, 0, Math.atan2(dx, 32));
+        instDummy.scale.set(1, len, 1);
+        instDummy.updateMatrix();
+        cableInst.setMatrixAt(cIdx++, instDummy.matrix);
       }
     }
   }
+  cableInst.computeBoundingSphere();
+  bridge.add(cableInst);
   group.add(bridge);
 
   // 2. Waterfront Ferris Wheel on the right pier
@@ -240,19 +246,33 @@ export function buildWorldLandmarks() {
   const rwyLineGeo = track(new THREE.PlaneGeometry(1.0, 6.0));
   rwyLineGeo.rotateX(-Math.PI * 0.5);
   const rwyLineMat = track(new THREE.MeshBasicMaterial({ color: '#f8fafc' }));
-  for (let z = -54; z <= 54; z += 14) {
-    const dash = new THREE.Mesh(rwyLineGeo, rwyLineMat);
-    dash.position.set(0, 0.09, z);
-    airport.add(dash);
-  }
+  const dashZs = [];
+  for (let z = -54; z <= 54; z += 14) dashZs.push(z);
+  const dashInst = new THREE.InstancedMesh(rwyLineGeo, rwyLineMat, dashZs.length);
+  instDummy.rotation.set(0, 0, 0);
+  instDummy.scale.set(1, 1, 1);
+  dashZs.forEach((z, idx) => {
+    instDummy.position.set(0, 0.09, z);
+    instDummy.updateMatrix();
+    dashInst.setMatrixAt(idx, instDummy.matrix);
+  });
+  dashInst.computeBoundingSphere();
+  airport.add(dashInst);
+
   const edgeLightGeo = track(new THREE.BoxGeometry(0.45, 0.35, 0.45));
-  for (let z = -58; z <= 58; z += 16) {
+  const edgeZs = [];
+  for (let z = -58; z <= 58; z += 16) edgeZs.push(z);
+  const edgeInst = new THREE.InstancedMesh(edgeLightGeo, neonCyanMat, edgeZs.length * 2);
+  let eIdx = 0;
+  for (const z of edgeZs) {
     for (const sx of [-11.5, 11.5]) {
-      const el = new THREE.Mesh(edgeLightGeo, neonCyanMat);
-      el.position.set(sx, 0.25, z);
-      airport.add(el);
+      instDummy.position.set(sx, 0.25, z);
+      instDummy.updateMatrix();
+      edgeInst.setMatrixAt(eIdx++, instDummy.matrix);
     }
   }
+  edgeInst.computeBoundingSphere();
+  airport.add(edgeInst);
   // ATC Control Tower + rotating radar
   const atcBase = new THREE.Mesh(track(new THREE.CylinderGeometry(2.4, 3.2, 24, 8)), concreteMat);
   atcBase.position.set(-20, 12, -14);
