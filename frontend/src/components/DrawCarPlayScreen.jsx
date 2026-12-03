@@ -139,6 +139,8 @@ export default function DrawCarPlayScreen({
   const [musicOn, setMusicOn] = useState(() => sounds.isMusicEnabled());
   const [activeTab, setActiveTab] = useState('roads');
   const [buildTool, setBuildTool] = useState('road');
+  const [roadWidth, setRoadWidth] = useState(6.4);
+  const roadWidthRef = useRef(6.4);
   const [buildHeight, setBuildHeight] = useState(0);
   const [yawDeg, setYawDeg] = useState(0);
   const [snapGrid, setSnapGrid] = useState(true);
@@ -767,7 +769,7 @@ export default function DrawCarPlayScreen({
     const pts = drawPtsRef.current;
     arenaRef.current?.setPreviewStroke([]);
     if (pts.length >= 2) {
-      const road = { type: 'road', points: pts, width: 5.8 };
+      const road = { type: 'road', points: pts, width: roadWidthRef.current };
       if (isOnline) {
         onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: road });
       } else {
@@ -1325,6 +1327,12 @@ export default function DrawCarPlayScreen({
                   <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('skyline')}>
                     Skyline Loop
                   </button>
+                  <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('stuntpark')}>
+                    Sky Stunt Park
+                  </button>
+                  <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('figure8')}>
+                    Figure-8 Overpass
+                  </button>
                   <button
                     type="button"
                     className="dc-tool-btn"
@@ -1389,6 +1397,28 @@ export default function DrawCarPlayScreen({
                       <span>{t.label}</span>
                     </button>
                   ))}
+                  {buildTool === 'road' && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      {[
+                        { w: 4.5, lbl: 'Narrow' },
+                        { w: 6.4, lbl: '2-Lane' },
+                        { w: 9.2, lbl: 'Highway' },
+                      ].map((rw) => (
+                        <button
+                          key={rw.w}
+                          type="button"
+                          className={`dc-tool-btn ${roadWidth === rw.w ? 'dc-tool-btn--active' : ''}`}
+                          onClick={() => {
+                            sounds.playClick();
+                            setRoadWidth(rw.w);
+                            roadWidthRef.current = rw.w;
+                          }}
+                        >
+                          {rw.lbl}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button
                     type="button"
                     className={`dc-tool-btn ${buildTool === 'pan' ? 'dc-tool-btn--active' : ''}`}

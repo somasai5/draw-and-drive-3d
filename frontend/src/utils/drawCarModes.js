@@ -885,38 +885,65 @@ export function generateProceduralTrack(seed = Date.now()) {
 
   const pieces = [];
   const roadPts = [];
-  const count = 14;
-  const baseR = 46 + rand() * 18;
+  const count = 24;
+  const baseR = 52 + rand() * 16;
+  const lobePhase = rand() * Math.PI * 2;
+  const lobeAmp = 10 + rand() * 8;
   for (let i = 0; i <= count; i++) {
     const a = (i / count) * Math.PI * 2;
-    const rad = baseR + Math.sin(a * 3 + rand() * 0.4) * 14;
+    const rad = baseR + Math.sin(a * 3 + lobePhase) * lobeAmp;
     roadPts.push({
-      x: Number((Math.cos(a) * rad).toFixed(1)),
+      x: Number((Math.cos(a) * rad - (baseR + Math.sin(lobePhase) * lobeAmp)).toFixed(1)),
       y: 0.16,
-      z: Number((Math.sin(a) * rad - baseR).toFixed(1)),
+      z: Number((Math.sin(a) * rad).toFixed(1)),
     });
   }
-  pieces.push({ type: 'road', width: 6.4, points: roadPts });
+  pieces.push({ type: 'road', width: 7.4, points: roadPts });
 
-  // Place boost pad, ramp, sky ring, and city skyline around the circuit
-  pieces.push({ type: 'boost', x: Number((baseR * 0.85).toFixed(1)), y: 0, z: Number((-baseR).toFixed(1)), yaw: 0 });
-  pieces.push({ type: 'ramp', x: 0, y: 0, z: Number((-baseR * 2.0).toFixed(1)), yaw: Math.PI * 0.5, width: 6, length: 10, height: 3.6 });
-  pieces.push({ type: 'ring', x: -12, y: 6.2, z: Number((-baseR * 2.0).toFixed(1)), yaw: Math.PI * 0.5 });
-  pieces.push({ type: 'fountain', x: 0, y: 0, z: Number((-baseR).toFixed(1)), yaw: 0 });
+  const tangentYaw = (idx) => {
+    const a = roadPts[idx % count];
+    const b = roadPts[(idx + 1) % count];
+    return Number(Math.atan2(-(b.x - a.x), -(b.z - a.z)).toFixed(2));
+  };
 
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.3;
-    const rOut = baseR + 24 + rand() * 14;
-    const bx = Math.cos(a) * rOut;
-    const bz = Math.sin(a) * rOut - baseR;
-    const kind = i % 3 === 0 ? 'tower' : i % 3 === 1 ? 'skyscraper' : 'park';
+  // Start/Finish + 2 checkpoints for instant lap timing & ghost racing
+  pieces.push({ type: 'startline', x: roadPts[0].x, y: 0, z: roadPts[0].z, yaw: tangentYaw(0) });
+  pieces.push({ type: 'checkpoint', x: roadPts[8].x, y: 0, z: roadPts[8].z, yaw: tangentYaw(8) });
+  pieces.push({ type: 'checkpoint', x: roadPts[16].x, y: 0, z: roadPts[16].z, yaw: tangentYaw(16) });
+
+  // Fast boosts, tunnel, ramp + sky ring jump
+  pieces.push({ type: 'boost', x: roadPts[3].x, y: 0, z: roadPts[3].z, yaw: tangentYaw(3) });
+  pieces.push({ type: 'tunnel', x: roadPts[12].x, y: 0, z: roadPts[12].z, yaw: tangentYaw(12) });
+  pieces.push({ type: 'boost', x: roadPts[18].x, y: 0, z: roadPts[18].z, yaw: tangentYaw(18) });
+  const rYaw = tangentYaw(20);
+  pieces.push({ type: 'ramp', x: roadPts[20].x, y: 0, z: roadPts[20].z, yaw: rYaw, width: 6.5, length: 10, height: 3.6 });
+  pieces.push({
+    type: 'ring',
+    x: Number((roadPts[20].x - Math.sin(rYaw) * 14).toFixed(1)),
+    y: 6.2,
+    z: Number((roadPts[20].z - Math.cos(rYaw) * 14).toFixed(1)),
+    yaw: rYaw,
+  });
+
+  // Infield paddock, grandstands, and fountain
+  const cx = Number((-(baseR + Math.sin(lobePhase) * lobeAmp)).toFixed(1));
+  pieces.push({ type: 'fountain', x: cx, y: 0, z: 0, yaw: 0 });
+  pieces.push({ type: 'paddock', x: cx + 14, y: 0, z: -12, yaw: 0.2 });
+  pieces.push({ type: 'grandstand', x: 14, y: 0, z: -10, yaw: -Math.PI * 0.5 });
+
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + 0.25;
+    const rOut = baseR + 28 + rand() * 18;
+    const bx = cx + Math.cos(a) * rOut;
+    const bz = Math.sin(a) * rOut;
+    const kind = i % 4 === 0 ? 'tower' : i % 4 === 1 ? 'skyscraper' : i % 4 === 2 ? 'park' : 'plaza';
     pieces.push({
       type: kind,
       x: Number(bx.toFixed(1)),
       y: 0,
       z: Number(bz.toFixed(1)),
       yaw: Number((rand() * Math.PI).toFixed(2)),
-      ...(kind === 'skyscraper' || kind === 'tower' ? { height: Math.round(28 + rand() * 20) } : {}),
+      ...(kind === 'skyscraper' || kind === 'tower' ? { height: Math.round(30 + rand() * 24) } : {}),
     });
   }
   return pieces;
