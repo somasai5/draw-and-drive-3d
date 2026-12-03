@@ -256,8 +256,11 @@ export function clearConstructs(state) {
 
 export function loadBlueprint(state, pieces = []) {
   clearConstructs(state);
-  for (const p of pieces) {
-    addConstructPiece(state, p);
+  if (Array.isArray(pieces)) {
+    for (const p of pieces) {
+      if (!p || typeof p !== 'object' || typeof p.type !== 'string') continue;
+      addConstructPiece(state, p);
+    }
   }
   // Reset player to origin facing -Z
   const r = state.player;

@@ -201,7 +201,22 @@ export default function DrawCarPlayScreen({
 
   useEffect(() => {
     buildModeRef.current = buildMode;
-    if (!buildMode) arenaRef.current?.setGhostPreview(null);
+    if (!buildMode) {
+      arenaRef.current?.setGhostPreview(null);
+      rapierRef.current?.syncConstructs(stateRef.current.constructs);
+      const p = stateRef.current.player;
+      const trapped = !validatePiecePlacement(stateRef.current.constructs, {
+        type: 'crate',
+        x: p.x,
+        y: p.y + 0.2,
+        z: p.z,
+      }).valid;
+      if (trapped) {
+        respawnCar(stateRef.current);
+        rapierRef.current?.respawn(stateRef.current.player.x, stateRef.current.player.y + 1.1, stateRef.current.player.z, 0);
+        showToast('Moved car clear of placed structure');
+      }
+    }
   }, [buildMode]);
 
   useEffect(() => {
