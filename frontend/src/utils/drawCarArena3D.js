@@ -2284,7 +2284,7 @@ export class DrawCarArena3D {
     this.worldLandmarks?.update(state.time, this.timeOfDay === 'night', this.qualityKey === 'low');
 
     // Car water splash particles when driving through harbor water
-    if ((p.z < -121 || p.x > 33) && p.y < 0.6 && p.speed > 4 && Math.random() < 0.65) {
+    if (!photoMode && (p.z < -121 || p.x > 137) && p.y < 0.6 && p.speed > 4 && Math.random() < 0.65) {
       this._emitSpark(
         p.x + (Math.random() - 0.5) * 1.4,
         0.15,
@@ -2293,6 +2293,21 @@ export class DrawCarArena3D {
         1.8 + Math.random() * 1.6,
         (Math.random() - 0.5) * 3,
         '#e0f2fe'
+      );
+    }
+
+    // Off-road tan dust kick-up when driving fast on hills/beach
+    if (!photoMode && this.qualityKey !== 'low' && p.grounded && p.speed > 10 && p.y > 0.3 && Math.random() < 0.35) {
+      const fwdX = -Math.sin(p.yaw);
+      const fwdZ = -Math.cos(p.yaw);
+      this._emitSpark(
+        p.x - fwdX * 1.6 + (Math.random() - 0.5) * 1.2,
+        p.y + 0.15,
+        p.z - fwdZ * 1.6 + (Math.random() - 0.5) * 1.2,
+        (Math.random() - 0.5) * 1.2,
+        0.7 + Math.random() * 0.7,
+        (Math.random() - 0.5) * 1.2,
+        '#d6b88d'
       );
     }
 
