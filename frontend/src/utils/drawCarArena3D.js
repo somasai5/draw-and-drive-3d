@@ -443,6 +443,12 @@ function buildConstructMesh(c, mats, gltfModels = null) {
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.72), mats.warmLamp);
     bulb.position.set(0, 7.52, -2.1);
     grp.add(bulb);
+    if (mats.lampPool) {
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), mats.lampPool);
+      pool.rotation.x = -Math.PI * 0.5;
+      pool.position.set(0, 0.22, -2.1);
+      grp.add(pool);
+    }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'tunnel') {
@@ -943,6 +949,26 @@ export class DrawCarArena3D {
 
     this.constructMats = {
       asphalt: asphaltMat,
+      lampPool: (() => {
+        const lc = document.createElement('canvas');
+        lc.width = 64;
+        lc.height = 64;
+        const lctx = lc.getContext('2d');
+        const g = lctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+        g.addColorStop(0, 'rgba(253, 224, 71, 0.45)');
+        g.addColorStop(0.45, 'rgba(251, 191, 36, 0.18)');
+        g.addColorStop(1, 'rgba(251, 191, 36, 0.0)');
+        lctx.fillStyle = g;
+        lctx.fillRect(0, 0, 64, 64);
+        const ltex = new THREE.CanvasTexture(lc);
+        return new THREE.MeshBasicMaterial({
+          map: ltex,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+      })(),
       steel: new THREE.MeshStandardMaterial({ color: '#cbd5e1', roughness: 0.26, metalness: 0.88 }),
       concrete: new THREE.MeshStandardMaterial({
         map: this.pbrSets.concrete.map,
@@ -1492,6 +1518,10 @@ export class DrawCarArena3D {
       else w.set(1.0, 1.0, 1.0);
     }
     const isNight = presetKey === 'night';
+    if (this.constructMats.lampPool) {
+      this.constructMats.lampPool.opacity = isNight ? 0.85 : (presetKey === 'sunset' || presetKey === 'sunrise') ? 0.45 : 0;
+    }
+    this.distantSkyline?.userData?.setNightGlow?.(isNight ? 1.15 : (presetKey === 'sunset' ? 0.55 : 0.15));
     if (this.nightStars) this.nightStars.visible = isNight;
     if (this.moonMesh) this.moonMesh.visible = isNight;
   }
@@ -2222,6 +2252,10 @@ export class DrawCarArena3D {
           });
         }
         const isNightNow = elev < 0;
+        if (this.constructMats.lampPool) {
+          this.constructMats.lampPool.opacity = isNightNow ? 0.85 : elev < 10 ? 0.4 : 0;
+        }
+        this.distantSkyline?.userData?.setNightGlow?.(isNightNow ? 1.15 : elev < 10 ? 0.55 : 0.15);
         if (this.nightStars) this.nightStars.visible = isNightNow;
         if (this.moonMesh) this.moonMesh.visible = isNightNow;
       }
@@ -2573,6 +2607,7 @@ export class DrawCarArena3D {
     this.finishPass?.dispose?.();
     this.smaaPass?.dispose?.();
     this.ghostMat?.dispose();
+    this.constructMats.lampPool?.map?.dispose?.();
     Object.values(this.constructMats).forEach((m) => m.dispose());
     this.hdrEnvRT?.dispose();
     this.hdrEquirect?.dispose();

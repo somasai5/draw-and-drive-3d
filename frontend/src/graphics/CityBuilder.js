@@ -24,12 +24,14 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
   const crownGeo = new THREE.BoxGeometry(1, 1, 1);
 
   // World-space procedural architectural facade (crisp windows regardless of instance scale)
+  const uNightGlow = { value: 0.25 };
   const cleanFacadeMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
     roughness: 0.32,
     metalness: 0.42,
   });
   cleanFacadeMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNightGlow = uNightGlow;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
       .replace(
@@ -44,7 +46,7 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
         vBldNormal = normalize(mat3(modelMatrix) * objectNormal);`
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
+      .replace('#include <common>', '#include <common>\nuniform float uNightGlow;\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -54,11 +56,24 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
         float gy = fract(vBldWorldPos.y * 0.34);
         float winMask = step(0.18, gx) * step(gx, 0.82) * step(0.22, gy) * step(gy, 0.80) * (1.0 - isRoof);
         float cellHash = fract(sin(floor(horiz * 0.42) * 12.9898 + floor(vBldWorldPos.y * 0.34) * 78.233) * 43758.5453);
+        float isLit = step(0.74, cellHash);
         vec3 concreteCol = diffuseColor.rgb * vec3(0.24, 0.28, 0.34);
-        vec3 glassCol = mix(vec3(0.08, 0.14, 0.24), vec3(0.95, 0.78, 0.42), step(0.74, cellHash));
+        vec3 glassCol = mix(vec3(0.08, 0.14, 0.24), vec3(0.95, 0.78, 0.42), isLit);
         diffuseColor.rgb = mix(concreteCol, glassCol, winMask);`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        float eRoof = step(0.75, abs(vBldNormal.y));
+        float eHoriz = abs(vBldNormal.x) > abs(vBldNormal.z) ? vBldWorldPos.z : vBldWorldPos.x;
+        float egx = fract(eHoriz * 0.42);
+        float egy = fract(vBldWorldPos.y * 0.34);
+        float eWin = step(0.18, egx) * step(egx, 0.82) * step(0.22, egy) * step(egy, 0.80) * (1.0 - eRoof);
+        float eHash = fract(sin(floor(eHoriz * 0.42) * 12.9898 + floor(vBldWorldPos.y * 0.34) * 78.233) * 43758.5453);
+        totalEmissiveRadiance += vec3(0.98, 0.76, 0.35) * eWin * step(0.74, eHash) * uNightGlow;`
       );
   };
+  group.userData.setNightGlow = (v) => { uNightGlow.value = v; };
 
   const bodies = new THREE.InstancedMesh(bodyGeo, cleanFacadeMat, count);
   const podiums = new THREE.InstancedMesh(podiumGeo, concreteMat, count);
