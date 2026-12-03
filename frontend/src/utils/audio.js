@@ -4,6 +4,11 @@ class SoundSystem {
     this.ctx = null;
     this.muted = localStorage.getItem('sk_muted') === 'true';
     this.volume = parseFloat(localStorage.getItem('sk_vol') || '0.7');
+    this.musicEnabled = localStorage.getItem('sk_music') !== 'false';
+    this._musicTimer = null;
+    this._musicStep = 0;
+    this._lastGear = 1;
+    this._wasBoosting = false;
 
     // Auto-unlock AudioContext on first user interaction anywhere on the page
     if (typeof window !== 'undefined') {
@@ -53,7 +58,92 @@ class SoundSystem {
   toggleMute() {
     this.muted = !this.muted;
     localStorage.setItem('sk_muted', this.muted);
+    if (this.muted) {
+      this.stopCarAudio();
+      this.stopMusic();
+    }
     return this.muted;
+  }
+
+  isMusicEnabled() {
+    return this.musicEnabled;
+  }
+
+  toggleMusic() {
+    this.musicEnabled = !this.musicEnabled;
+    localStorage.setItem('sk_music', this.musicEnabled);
+    if (!this.musicEnabled) this.stopMusic();
+    return this.musicEnabled;
+  }
+
+  startMusic() {
+    if (!this.musicEnabled || this.muted || this.volume <= 0 || this._musicTimer) return;
+    this.init();
+    const bassNotes = [87.31, 87.31, 65.41, 65.41, 73.42, 73.42, 58.27, 65.41]; // F2, C2, D2, Bb1/C2
+    const arpNotes = [349.23, 440, 523.25, 659.25, 523.25, 440, 392, 523.25];
+    this._musicTimer = setInterval(() => {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted || !this.musicEnabled || this.volume <= 0) return;
+      try {
+        const now = this.ctx.currentTime;
+        const step = this._musicStep % 16;
+        const bar = Math.floor(this._musicStep / 16) % 4;
+        this._musicStep++;
+
+        // Driving 8th-note synthwave bass
+        if (step % 2 === 0) {
+          const bFreq = bassNotes[bar * 2 + (step >= 8 ? 1 : 0)];
+          const osc = this.ctx.createOscillator();
+          const lp = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(bFreq, now);
+          lp.type = 'lowpass';
+          lp.frequency.setValueAtTime(520, now);
+          lp.frequency.exponentialRampToValueAtTime(160, now + 0.16);
+          g.gain.setValueAtTime(0.036 * this.volume, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+          osc.connect(lp);
+          lp.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.18);
+        }
+
+        // Shimmering 16th-note arpeggio
+        const aOsc = this.ctx.createOscillator();
+        const aGain = this.ctx.createGain();
+        aOsc.type = 'triangle';
+        aOsc.frequency.setValueAtTime(arpNotes[(step + bar * 2) % arpNotes.length], now);
+        aGain.gain.setValueAtTime(0.015 * this.volume, now);
+        aGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.095);
+        aOsc.connect(aGain);
+        aGain.connect(this.ctx.destination);
+        aOsc.start(now);
+        aOsc.stop(now + 0.1);
+
+        // Soft 4-on-the-floor kick pulse on quarter beats
+        if (step % 4 === 0) {
+          const kOsc = this.ctx.createOscillator();
+          const kGain = this.ctx.createGain();
+          kOsc.type = 'sine';
+          kOsc.frequency.setValueAtTime(110, now);
+          kOsc.frequency.exponentialRampToValueAtTime(38, now + 0.09);
+          kGain.gain.setValueAtTime(0.05 * this.volume, now);
+          kGain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+          kOsc.connect(kGain);
+          kGain.connect(this.ctx.destination);
+          kOsc.start(now);
+          kOsc.stop(now + 0.11);
+        }
+      } catch (e) {}
+    }, 117); // ~128 BPM 16th notes
+  }
+
+  stopMusic() {
+    if (this._musicTimer) {
+      clearInterval(this._musicTimer);
+      this._musicTimer = null;
+    }
   }
 
   getVolume() {
@@ -1040,6 +1130,46 @@ class SoundSystem {
     } catch (e) {}
   }
 
+  playGearShift() {
+    if (this.muted || this.volume <= 0 || !this.ctx || this.ctx.state !== 'running') return;
+    try {
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(62, now + 0.065);
+      g.gain.setValueAtTime(0.08 * this.volume, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.08);
+    } catch (e) {}
+  }
+
+  playTurboBlowoff() {
+    if (this.muted || this.volume <= 0 || !this.ctx || this.ctx.state !== 'running' || !this._noiseBuf) return;
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this._noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400, now);
+      bp.frequency.exponentialRampToValueAtTime(950, now + 0.14);
+      bp.Q.value = 3.0;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.065 * this.volume, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + 0.16);
+    } catch (e) {}
+  }
+
   updateCarAudio({ speed = 0, boosting = false, active = true, slipping = false } = {}) {
     if (!active || this.muted || this.volume <= 0 || !this.ctx || this.ctx.state !== 'running') {
       if (this._engGain && this.ctx) {
@@ -1047,10 +1177,12 @@ class SoundSystem {
         this._engGain.gain.setTargetAtTime(0, t, 0.06);
         this._squealGain?.gain.setTargetAtTime(0, t, 0.05);
         this._windGain?.gain.setTargetAtTime(0, t, 0.06);
+        this._nitroGain?.gain.setTargetAtTime(0, t, 0.05);
       }
       return;
     }
     try {
+      if (this.musicEnabled && !this._musicTimer) this.startMusic();
       if (!this._engOsc) {
         const osc = this.ctx.createOscillator();
         const sub = this.ctx.createOscillator();
@@ -1072,7 +1204,7 @@ class SoundSystem {
         this._engFilter = filter;
         this._engGain = gain;
 
-        // Shared looping noise buffer for tire squeal & wind rush
+        // Shared looping noise buffer for tire squeal, wind rush, and nitro whoosh
         if (!this._noiseBuf) {
           const len = Math.floor(this.ctx.sampleRate * 0.5);
           this._noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
@@ -1108,14 +1240,38 @@ class SoundSystem {
         windSrc.start();
         this._windFilter = windFilter;
         this._windGain = windGain;
+
+        const nitroSrc = this.ctx.createBufferSource();
+        nitroSrc.buffer = this._noiseBuf;
+        nitroSrc.loop = true;
+        const nitroFilter = this.ctx.createBiquadFilter();
+        nitroFilter.type = 'bandpass';
+        nitroFilter.frequency.value = 760;
+        nitroFilter.Q.value = 1.6;
+        const nitroGain = this.ctx.createGain();
+        nitroGain.gain.value = 0;
+        nitroSrc.connect(nitroFilter);
+        nitroFilter.connect(nitroGain);
+        nitroGain.connect(this.ctx.destination);
+        nitroSrc.start();
+        this._nitroGain = nitroGain;
       }
       const now = this.ctx.currentTime;
-      const ratio = Math.min(1, Math.max(0, speed / 32));
-      const baseHz = 44 + ratio * 115 + (boosting ? 28 : 0);
-      this._engOsc.frequency.setTargetAtTime(baseHz, now, 0.05);
-      this._engSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.05);
-      this._engFilter.frequency.setTargetAtTime(160 + ratio * 520 + (boosting ? 300 : 0), now, 0.05);
-      this._engGain.gain.setTargetAtTime((0.032 + ratio * 0.038 + (boosting ? 0.025 : 0)) * this.volume, now, 0.06);
+      const ratio = Math.min(1, Math.max(0, speed / 34));
+      // 5-speed simulated transmission RPM sawtooth
+      const gear = Math.min(5, Math.max(1, Math.floor(ratio * 4.99) + 1));
+      if (gear > this._lastGear) this.playGearShift();
+      this._lastGear = gear;
+      if (this._wasBoosting && !boosting && speed > 10) this.playTurboBlowoff();
+      this._wasBoosting = boosting;
+
+      const gearSpan = 1 / 5;
+      const gearPos = Math.min(1, Math.max(0.18, ((ratio - (gear - 1) * gearSpan) / gearSpan) * 0.78 + 0.22));
+      const baseHz = 48 + gearPos * 96 + (boosting ? 22 : 0);
+      this._engOsc.frequency.setTargetAtTime(baseHz, now, 0.045);
+      this._engSub.frequency.setTargetAtTime(baseHz * 0.5, now, 0.045);
+      this._engFilter.frequency.setTargetAtTime(180 + gearPos * 560 + (boosting ? 320 : 0), now, 0.05);
+      this._engGain.gain.setTargetAtTime((0.032 + gearPos * 0.038 + (boosting ? 0.025 : 0)) * this.volume, now, 0.05);
 
       // Tire squeal on drift/hard braking
       const squealLvl = slipping ? Math.min(1, speed / 22) * 0.055 * this.volume : 0;
@@ -1125,6 +1281,9 @@ class SoundSystem {
       const windRatio = Math.max(0, (speed - 18) / 20);
       this._windFilter?.frequency.setTargetAtTime(380 + windRatio * 620, now, 0.08);
       this._windGain?.gain.setTargetAtTime(Math.min(1, windRatio) * 0.045 * this.volume, now, 0.08);
+
+      // Nitro whoosh
+      this._nitroGain?.gain.setTargetAtTime(boosting ? 0.055 * this.volume : 0, now, 0.06);
     } catch (e) {}
   }
 
@@ -1135,6 +1294,7 @@ class SoundSystem {
         this._engGain.gain.setTargetAtTime(0, t, 0.04);
         this._squealGain?.gain.setTargetAtTime(0, t, 0.04);
         this._windGain?.gain.setTargetAtTime(0, t, 0.04);
+        this._nitroGain?.gain.setTargetAtTime(0, t, 0.04);
       } catch (e) {}
     }
   }

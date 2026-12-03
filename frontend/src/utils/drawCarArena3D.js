@@ -1965,9 +1965,42 @@ export class DrawCarArena3D {
       this.gfx?.setupObject(this.carMesh);
       this.carMesh.add(this.headLight);
       this.carMesh.add(this.headLightTarget);
+      // Night headlight ground projection cone (1 lightweight additive mesh)
+      const coneGeo = new THREE.PlaneGeometry(5.2, 16);
+      coneGeo.rotateX(-Math.PI * 0.5);
+      const coneCanvas = document.createElement('canvas');
+      coneCanvas.width = 64;
+      coneCanvas.height = 128;
+      const cctx = coneCanvas.getContext('2d');
+      const grad = cctx.createLinearGradient(0, 128, 0, 0);
+      grad.addColorStop(0, 'rgba(224, 242, 254, 0.42)');
+      grad.addColorStop(0.55, 'rgba(224, 242, 254, 0.14)');
+      grad.addColorStop(1, 'rgba(224, 242, 254, 0.0)');
+      cctx.fillStyle = grad;
+      cctx.beginPath();
+      cctx.moveTo(22, 128);
+      cctx.lineTo(42, 128);
+      cctx.lineTo(64, 0);
+      cctx.lineTo(0, 0);
+      cctx.closePath();
+      cctx.fill();
+      const coneTex = new THREE.CanvasTexture(coneCanvas);
+      const coneMat = new THREE.MeshBasicMaterial({
+        map: coneTex,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.headlightCone = new THREE.Mesh(coneGeo, coneMat);
+      this.headlightCone.position.set(0, 0.08, -9.8);
+      this.headlightCone.visible = this.timeOfDay === 'night';
+      this.carMesh.add(this.headlightCone);
       this.scene.add(this.carMesh);
       const paint = CAR_PAINTS.find((cp) => cp.id === p.paintId) || CAR_PAINTS[0];
       this.underLight.color.set(paint.accent);
+    }
+    if (this.headlightCone) {
+      this.headlightCone.visible = this.timeOfDay === 'night';
     }
 
     if (!buildMode && state.race) {

@@ -128,11 +128,15 @@ export default function DrawCarPlayScreen({
   const drawingRef = useRef(false);
   const panDragRef = useRef({ active: false, mode: 'pan', lx: 0, ly: 0 });
   const flyKeysRef = useRef({ w: false, s: false, a: false, d: false, q: false, e: false, shift: false, ctrl: false });
+  const driftRef = useRef({ charge: 0, tier: 0 });
+  const driftBoostRef = useRef(0);
+  const comboRef = useRef({ mult: 1, timer: 0 });
 
   const [buildMode, setBuildMode] = useState(false);
   const [photoMode, setPhotoMode] = useState(false);
   const [photoFov, setPhotoFov] = useState(50);
   const [underglow, setUnderglow] = useState(true);
+  const [musicOn, setMusicOn] = useState(() => sounds.isMusicEnabled());
   const [activeTab, setActiveTab] = useState('roads');
   const [buildTool, setBuildTool] = useState('road');
   const [buildHeight, setBuildHeight] = useState(0);
@@ -260,6 +264,7 @@ export default function DrawCarPlayScreen({
     if (k === 'r') {
       if (photoModeRef.current) {
         sounds.stopCarAudio();
+      sounds.stopMusic();
       } else if (buildModeRef.current) {
         setYawDeg((d) => (d + (e.shiftKey ? 15 : 90)) % 360);
       } else {
@@ -401,24 +406,75 @@ export default function DrawCarPlayScreen({
           arena.flyBuildCamera(fwd, right, up, rawDt, mult);
         }
       } else {
+        if (comboRef.current.timer > 0) {
+          comboRef.current.timer = Math.max(0, comboRef.current.timer - rawDt);
+          if (comboRef.current.timer === 0) comboRef.current.mult = 1;
+        }
+        // Drift charge & Mini-Turbo release
+        const isDrifting = st.player.grounded && st.player.speed > 10 && Math.abs(inputRef.current.steer || 0) > 0.25 && inputRef.current.brake;
+        if (isDrifting) {
+          driftRef.current.charge += rawDt;
+          const c = driftRef.current.charge;
+          const tier = c >= 1.55 ? 3 : c >= 0.95 ? 2 : c >= 0.4 ? 1 : 0;
+          driftRef.current.tier = tier;
+          if (tier > 0 && Math.random() < 0.22) {
+            const col = tier === 3 ? '#c084fc' : tier === 2 ? '#fb923c' : '#38bdf8';
+            arena.triggerImpactVfx(st.player.x, st.player.y + 0.15, st.player.z, col, 2);
+          }
+        } else if (driftRef.current.tier > 0) {
+          const tier = driftRef.current.tier;
+          driftBoostRef.current = 0.45 * tier;
+          comboRef.current.mult = Math.min(5, comboRef.current.mult + 1);
+          comboRef.current.timer = 4.5;
+          st.player.nitro = Math.min(100, st.player.nitro + 12 * tier);
+          st.stuntScore += 45 * tier * comboRef.current.mult;
+          arena.triggerShake(0.16 + tier * 0.06);
+          arena.triggerImpactVfx(
+            st.player.x,
+            st.player.y + 0.2,
+            st.player.z,
+            tier === 3 ? '#c084fc' : tier === 2 ? '#fb923c' : '#38bdf8',
+            12
+          );
+          sounds.playLockIn();
+          showToast(tier === 3 ? '🟣 ULTRA DRIFT BOOST!' : tier === 2 ? '🟠 SUPER DRIFT BOOST!' : '🔵 DRIFT BOOST!');
+          driftRef.current = { charge: 0, tier: 0 };
+        } else {
+          driftRef.current.charge = Math.max(0, driftRef.current.charge - rawDt * 2);
+        }
+
+        let stepInput = inputRef.current;
+        if (driftBoostRef.current > 0) {
+          driftBoostRef.current = Math.max(0, driftBoostRef.current - rawDt);
+          stepInput = { ...inputRef.current, boost: true, throttle: Math.max(0.85, inputRef.current.throttle) };
+        }
+
         accumulator += rawDt;
         while (accumulator >= SIM_CONFIG.fixedDt) {
           let events = [];
           if (rapierRef.current) {
-            rapierRef.current.step(inputRef.current, SIM_CONFIG.fixedDt, st, oppRef.current);
+            rapierRef.current.step(stepInput, SIM_CONFIG.fixedDt, st, oppRef.current);
             events = stepInteractiveObjects(st, SIM_CONFIG.fixedDt);
           } else {
-            const res = stepAsphaltWorld(st, inputRef.current, SIM_CONFIG.fixedDt);
+            const res = stepAsphaltWorld(st, stepInput, SIM_CONFIG.fixedDt);
             events = res.events;
             resolveCarCollision(st, oppRef.current);
           }
           for (const ev of events) {
             if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
               sounds.playLockIn();
+              if (ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete') {
+                comboRef.current.mult = Math.min(5, comboRef.current.mult + 1);
+                comboRef.current.timer = 4.5;
+                st.stuntScore += 25 * (comboRef.current.mult - 1);
+              }
               if (ev.type === 'ramp_launch' || ev.type === 'loop_complete') arena.triggerShake(0.28);
             } else if (ev.type === 'smash_bonus' || ev.type === 'checkpoint' || ev.type === 'lap_start') {
               sounds.playClick();
               if (ev.type === 'smash_bonus') {
+                comboRef.current.mult = Math.min(5, comboRef.current.mult + 1);
+                comboRef.current.timer = 4.5;
+                st.stuntScore += 20 * (comboRef.current.mult - 1);
                 arena.triggerShake(0.24);
                 arena.triggerImpactVfx(st.player.x, st.player.y, st.player.z, '#fbbf24', 10);
                 sounds.playCrash(0.65);
@@ -465,8 +521,12 @@ export default function DrawCarPlayScreen({
       if (now - lastHud >= 1000 / SIM_CONFIG.hudHz) {
         lastHud = now;
         const p = st.player;
+        const gear = Math.min(5, Math.max(1, Math.floor((Math.min(1, p.speed / 34)) * 4.99) + 1));
         const nextHud = {
           speed: Math.round(p.speed * 4.5),
+          gear,
+          driftTier: driftRef.current.tier,
+          comboMult: comboRef.current.mult,
           nitro: Math.round(p.nitro),
           distance: Math.round(st.distance),
           topSpeed: st.topSpeed,
@@ -478,6 +538,9 @@ export default function DrawCarPlayScreen({
         };
         if (
           nextHud.speed !== prevHud.speed ||
+          nextHud.gear !== prevHud.gear ||
+          nextHud.driftTier !== prevHud.driftTier ||
+          nextHud.comboMult !== prevHud.comboMult ||
           nextHud.nitro !== prevHud.nitro ||
           nextHud.stuntScore !== prevHud.stuntScore ||
           nextHud.lastStuntLabel !== prevHud.lastStuntLabel ||
@@ -567,6 +630,7 @@ export default function DrawCarPlayScreen({
       rapierRef.current?.dispose();
       rapierRef.current = null;
       sounds.stopCarAudio();
+      sounds.stopMusic();
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
       arena.dispose();
@@ -843,6 +907,11 @@ export default function DrawCarPlayScreen({
                 ) : (
                   <span className="dc-match-score">★ {hud.stuntScore}</span>
                 )}
+                {hud.comboMult > 1 && (
+                  <span style={{ color: '#fbbf24', fontSize: '0.74rem', fontWeight: 800 }}>
+                    x{hud.comboMult} COMBO
+                  </span>
+                )}
                 {hud.bestLapMs > 0 && (
                   <span style={{ color: '#34d399', fontSize: '0.72rem', fontWeight: 700 }}>
                     BEST {(hud.bestLapMs / 1000).toFixed(2)}s
@@ -995,6 +1064,17 @@ export default function DrawCarPlayScreen({
                         type="button"
                         className="dc-pop-action"
                         onClick={() => {
+                          const next = sounds.toggleMusic();
+                          setMusicOn(next);
+                          sounds.playClick();
+                        }}
+                      >
+                        🎵 Music: {musicOn ? 'ON' : 'OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
                           const next = !underglow;
                           setUnderglow(next);
                           arenaRef.current?.setUnderglow(next);
@@ -1002,6 +1082,44 @@ export default function DrawCarPlayScreen({
                         }}
                       >
                         ✨ Glow: {underglow ? 'ON' : 'OFF'}
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          try {
+                            const code = btoa(unescape(encodeURIComponent(JSON.stringify(stateRef.current.constructs || []))));
+                            navigator.clipboard?.writeText(code);
+                            sounds.playLockIn();
+                            showToast('Track code copied!');
+                          } catch {
+                            showToast('Could not copy track');
+                          }
+                        }}
+                      >
+                        📋 Copy Track
+                      </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          const code = window.prompt('Paste Track Code:');
+                          if (!code) return;
+                          try {
+                            const parsed = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
+                            if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('Empty');
+                            loadBlueprint(stateRef.current, parsed);
+                            rapierRef.current?.syncConstructs(stateRef.current.constructs);
+                            sendConstruct('load_blueprint', parsed);
+                            sounds.playLockIn();
+                            setShowSettings(false);
+                            showToast(`Loaded ${parsed.length} pieces!`);
+                          } catch {
+                            showToast('Invalid track code');
+                          }
+                        }}
+                      >
+                        📥 Paste Track
                       </button>
                       <button
                         type="button"
@@ -1299,7 +1417,18 @@ export default function DrawCarPlayScreen({
                     <div className="dc-gauge-top">
                       <div>
                         <div className="dc-speed-num">{hud.speed}</div>
-                        <div className="dc-speed-lbl">KM/H</div>
+                        <div className="dc-speed-lbl">
+                          KM/H · G{hud.gear || 1}
+                          {hud.driftTier > 0 && (
+                            <span style={{
+                              marginLeft: 6,
+                              color: hud.driftTier === 3 ? '#e879f9' : hud.driftTier === 2 ? '#fb923c' : '#38bdf8',
+                              fontWeight: 800,
+                            }}>
+                              DRIFT x{hud.driftTier}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <svg width="46" height="28" viewBox="0 0 56 34">
                         <path d="M 6 30 A 22 22 0 0 1 50 30" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="5" strokeLinecap="round" />
