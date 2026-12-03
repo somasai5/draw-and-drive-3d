@@ -880,6 +880,7 @@ export class DrawCarArena3D {
       this.hdrEnvRT = this.pmrem.fromEquirectangular(hdrTex);
       if (this.timeOfDay === 'noon' || this.timeOfDay === 'day') {
         this.scene.environment = this.hdrEnvRT.texture;
+        this.scene.environmentIntensity = 0.55;
         this.scene.background = this.hdrEquirect;
         if (this.sky) this.sky.visible = false;
       }
@@ -899,6 +900,7 @@ export class DrawCarArena3D {
       roughnessMap: this.pbrSets.asphalt.roughnessMap,
       roughness: 0.92,
       metalness: 0.06,
+      envMapIntensity: 0.32,
       side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -1506,7 +1508,7 @@ export class DrawCarArena3D {
 
     this.constructMats.asphalt.roughness = isRain ? 0.35 : 0.92;
     this.constructMats.asphalt.metalness = isRain ? 0.22 : 0.06;
-    this.constructMats.asphalt.envMapIntensity = isRain ? 2.2 : 1.0;
+    this.constructMats.asphalt.envMapIntensity = isRain ? 0.85 : 0.32;
     if (this.constructMats.asphalt.userData?.uWetness) {
       this.constructMats.asphalt.userData.uWetness.value = isRain ? 1.0 : 0.0;
     }
