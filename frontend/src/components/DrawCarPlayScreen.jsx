@@ -169,6 +169,8 @@ export default function DrawCarPlayScreen({
   const [quality, setQuality] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('dc_quality_tier') : null) || 'high');
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  const [showCommunity, setShowCommunity] = useState(false);
+  const [communityTracks, setCommunityTracks] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [perfStats, setPerfStats] = useState({
@@ -1630,6 +1632,46 @@ export default function DrawCarPlayScreen({
                   <button
                     type="button"
                     className="dc-tool-btn"
+                    onClick={async () => {
+                      const name = window.prompt('Name your track to publish:', `City #${Math.floor(100 + Math.random() * 900)}`);
+                      if (!name) return;
+                      try {
+                        const res = await fetch('/api/tracks', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ name, author: playerName, pieces: stateRef.current.constructs }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data.error || 'Publish failed');
+                        sounds.playSparkle();
+                        showToast(`🌐 Published "${data.track.name}"!`);
+                      } catch (err) {
+                        showToast(err.message || 'Could not publish track');
+                      }
+                    }}
+                  >
+                    🌐 Publish
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
+                    onClick={async () => {
+                      sounds.playClick();
+                      setShowCommunity(true);
+                      try {
+                        const res = await fetch('/api/tracks');
+                        const data = await res.json();
+                        setCommunityTracks(Array.isArray(data.tracks) ? data.tracks : []);
+                      } catch {
+                        setCommunityTracks([]);
+                      }
+                    }}
+                  >
+                    🗂️ Community
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
                     onClick={() => { sounds.playClick(); arenaRef.current?.frameCity(stateRef.current.constructs); }}
                   >
                     Frame City
@@ -1796,6 +1838,61 @@ export default function DrawCarPlayScreen({
             )}
           </footer>
         ) : null}
+
+        {showCommunity && (
+          <div className="dc-help-backdrop" onClick={() => setShowCommunity(false)}>
+            <div className="dc-help-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>🗂️ Community Tracks</strong>
+                <button type="button" className="dc-tab-btn" onClick={() => setShowCommunity(false)}>✕ Close</button>
+              </div>
+              {communityTracks.length === 0 ? (
+                <p style={{ color: '#94a3b8', fontSize: '0.84rem', margin: '12px 0' }}>
+                  No community tracks published yet — click 🌐 Publish to share yours!
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
+                  {communityTracks.map((tr) => (
+                    <div
+                      key={tr.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        background: 'rgba(15, 23, 42, 0.72)',
+                        border: '1px solid rgba(148, 163, 184, 0.2)',
+                      }}
+                    >
+                      <div>
+                        <div style={{ color: '#f8fafc', fontWeight: 700, fontSize: '0.85rem' }}>{tr.name}</div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.72rem' }}>by {tr.author} · {tr.pieceCount} pieces</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="dc-drive-cta"
+                        onClick={() => {
+                          if (isOnline) {
+                            onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'load_blueprint', pieces: tr.pieces });
+                          } else {
+                            loadBlueprint(stateRef.current, tr.pieces);
+                            rapierRef.current?.syncConstructs(stateRef.current.constructs);
+                          }
+                          sounds.playLockIn();
+                          setShowCommunity(false);
+                          showToast(`Loaded "${tr.name}"!`);
+                        }}
+                      >
+                        Load
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {showHelp && (
           <div className="dc-help-backdrop" onClick={() => setShowHelp(false)}>

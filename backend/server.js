@@ -1,4 +1,5 @@
 const http = require('http');
+const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const express = require('express');
@@ -7,14 +8,60 @@ const WebSocket = require('ws');
 const PORT = process.env.PORT || 3001;
 const MAX_PIECES_PER_ROOM = 400;
 const MAX_ROAD_POINTS = 250;
+const TRACKS_FILE = path.join(__dirname, 'tracks.json');
 const ALLOWED_TYPES = new Set([
   'road', 'ramp', 'megaramp', 'bridge', 'boost', 'loop', 'tunnel',
   'skyscraper', 'tower', 'helipad', 'plaza', 'park', 'fountain', 'streetlight',
   'ring', 'crate', 'barrier', 'startline', 'checkpoint', 'grandstand', 'paddock',
 ]);
 
+function readCommunityTracks() {
+  try {
+    if (!fs.existsSync(TRACKS_FILE)) return [];
+    const parsed = JSON.parse(fs.readFileSync(TRACKS_FILE, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCommunityTracks(list) {
+  try {
+    fs.writeFileSync(TRACKS_FILE, JSON.stringify(list.slice(0, 50), null, 2));
+  } catch {}
+}
+
 const app = express();
+app.use(express.json({ limit: '192kb' }));
 app.get('/health', (_req, res) => res.json({ ok: true, game: 'draw-and-drive-3d' }));
+
+app.get('/api/tracks', (_req, res) => {
+  res.json({ tracks: readCommunityTracks() });
+});
+
+app.post('/api/tracks', (req, res) => {
+  const rawName = String(req.body?.name || '').trim().slice(0, 36);
+  const rawAuthor = String(req.body?.author || 'Builder').trim().slice(0, 20);
+  const rawPieces = Array.isArray(req.body?.pieces) ? req.body.pieces : [];
+  if (!rawName || rawPieces.length === 0) {
+    return res.status(400).json({ error: 'Track name and at least 1 piece required' });
+  }
+  const cleanPieces = rawPieces.slice(0, MAX_PIECES_PER_ROOM).map(sanitizePiece).filter(Boolean);
+  if (cleanPieces.length === 0) {
+    return res.status(400).json({ error: 'No valid pieces in track' });
+  }
+  const track = {
+    id: crypto.randomBytes(6).toString('hex'),
+    name: rawName,
+    author: rawAuthor || 'Builder',
+    pieceCount: cleanPieces.length,
+    createdAt: Date.now(),
+    pieces: cleanPieces,
+  };
+  const next = [track, ...readCommunityTracks()].slice(0, 50);
+  writeCommunityTracks(next);
+  return res.json({ ok: true, track });
+});
 
 const distDir = path.join(__dirname, '..', 'frontend', 'dist');
 app.use(express.static(distDir));
