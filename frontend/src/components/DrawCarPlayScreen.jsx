@@ -25,6 +25,7 @@ import {
   saveBlueprintToStorage,
 } from '../utils/drawCarCityPresets';
 import { DrawCarArena3D } from '../utils/drawCarArena3D';
+import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
 import { sounds } from '../utils/audio';
 import { useGameKeyboard, useInputMode } from '../utils/useInputMode';
 import './DrawCarPlayScreen.css';
@@ -469,10 +470,13 @@ export default function DrawCarPlayScreen({
             if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
               sounds.playLockIn();
               if (ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete') {
-                comboRef.current.mult = Math.min(5, comboRef.current.mult + 1);
+                const prevMult = comboRef.current.mult;
+                comboRef.current.mult = Math.min(5, prevMult + 1);
                 comboRef.current.timer = 4.5;
                 st.stuntScore += 25 * (comboRef.current.mult - 1);
+                if (prevMult < 5 && comboRef.current.mult === 5) arena.triggerFireworks();
               }
+              if (ev.type === 'lap_complete') arena.triggerFireworks();
               if (ev.type === 'ramp_launch' || ev.type === 'loop_complete') arena.triggerShake(0.28);
             } else if (ev.type === 'smash_bonus' || ev.type === 'checkpoint' || ev.type === 'lap_start') {
               sounds.playClick();
@@ -491,6 +495,15 @@ export default function DrawCarPlayScreen({
             }
           }
           accumulator -= SIM_CONFIG.fixedDt;
+        }
+        const star = arena.checkWorldStars(st.player.x, st.player.y, st.player.z);
+        if (star) {
+          st.stuntScore += 500;
+          st.player.nitro = Math.min(100, st.player.nitro + 35);
+          sounds.playSparkle();
+          arena.triggerImpactVfx(star.x, star.y, star.z, '#fde047', 16);
+          if (star.totalCollected === star.totalStars) arena.triggerFireworks();
+          showToast(`⭐ ${star.label} (${star.totalCollected}/${star.totalStars}) +500!`);
         }
       }
 
@@ -584,6 +597,16 @@ export default function DrawCarPlayScreen({
               ctx.fillStyle = c.type === 'skyscraper' || c.type === 'tower' ? '#64748b' : '#38bdf8';
               ctx.fillRect(cx + (c.x - p.x) * scale - 2, cy + (c.z - p.z) * scale - 2, 4, 4);
             }
+          }
+
+          // World Landmark compass dots (clamped to mini-map edge)
+          for (const lm of WORLD_LANDMARKS_META) {
+            const lx = Math.max(5, Math.min(w - 5, cx + (lm.x - p.x) * scale));
+            const lz = Math.max(5, Math.min(h - 5, cy + (lm.z - p.z) * scale));
+            ctx.fillStyle = lm.color;
+            ctx.beginPath();
+            ctx.arc(lx, lz, 2.6, 0, Math.PI * 2);
+            ctx.fill();
           }
 
           // Opponent dot

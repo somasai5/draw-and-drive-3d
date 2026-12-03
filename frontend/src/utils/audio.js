@@ -1044,6 +1044,40 @@ class SoundSystem {
     } catch (e) {}
   }
 
+  playThunder() {
+    if (this.muted || this.volume <= 0) return;
+    const nowMs = performance.now();
+    if (this._lastThunderMs && nowMs - this._lastThunderMs < 2200) return;
+    this._lastThunderMs = nowMs;
+    this.init();
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    try {
+      if (!this._noiseBuf) {
+        const len = Math.floor(this.ctx.sampleRate * 0.5);
+        this._noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const ch = this._noiseBuf.getChannelData(0);
+        for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      }
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this._noiseBuf;
+      src.loop = true;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(190, now);
+      lp.frequency.exponentialRampToValueAtTime(55, now + 1.4);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.01, now);
+      g.gain.linearRampToValueAtTime(0.28 * this.volume, now + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.ctx.destination);
+      src.start(now);
+      src.stop(now + 1.55);
+    } catch (e) {}
+  }
+
   playRampLaunch() {
     if (this.muted || this.volume <= 0) return;
     this.init();

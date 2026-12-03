@@ -36,6 +36,7 @@ import { buildProceduralCitySkyline } from '../graphics/CityBuilder';
 import { buildVegetationSystem } from '../graphics/VegetationBuilder';
 import { createFinishPass } from '../graphics/FinishPass';
 import { buildWorldLandmarks } from '../graphics/WorldLandmarks';
+import { sounds } from './audio';
 
 const SPARK_CAP = 140;
 const SKID_CAP = 360;
@@ -1549,6 +1550,28 @@ export class DrawCarArena3D {
     }
   }
 
+  triggerFireworks(x = 126, y = 44, z = -108) {
+    const palette = ['#f43f5e', '#38bdf8', '#fbbf24', '#a855f7', '#34d399'];
+    for (let i = 0; i < 28; i++) {
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.random() * Math.PI;
+      const spd = 6 + Math.random() * 10;
+      this._emitSpark(
+        x,
+        y,
+        z,
+        Math.sin(phi) * Math.cos(theta) * spd,
+        Math.cos(phi) * spd + 3,
+        Math.sin(phi) * Math.sin(theta) * spd,
+        palette[i % palette.length]
+      );
+    }
+  }
+
+  checkWorldStars(x, y, z) {
+    return this.worldLandmarks?.checkStars(x, y, z) || null;
+  }
+
   orbitPhotoCamera(dYaw = 0, dPitch = 0) {
     this.photoCam.yaw += dYaw;
     this.photoCam.pitch = Math.max(-0.05, Math.min(1.4, this.photoCam.pitch + dPitch));
@@ -2155,7 +2178,10 @@ export class DrawCarArena3D {
 
     // Night storm lightning flash
     if (this.weather === 'rain' && (this.timeOfDay === 'night' || (this.dayNightSpeed > 0 && this.sunVec.y < 0))) {
-      if (Math.random() < 0.004) this.lightningFlash = 1.0;
+      if (Math.random() < 0.004) {
+        this.lightningFlash = 1.0;
+        sounds.playThunder();
+      }
       if (this.lightningFlash > 0) {
         this.lightningFlash = Math.max(0, this.lightningFlash - safeDt * 5.0);
         this.hemiLight.intensity = 0.65 + this.lightningFlash * 2.4;

@@ -6,6 +6,15 @@
 import * as THREE from 'three';
 import { getTerrainHeightAt } from '../utils/terrain';
 
+export const WORLD_LANDMARKS_META = [
+  { id: 'airport', label: 'Airport', x: -152, z: 62, color: '#38bdf8' },
+  { id: 'ferris', label: 'Ferris Pier', x: 126, z: -108, color: '#f59e0b' },
+  { id: 'lighthouse', label: 'Lighthouse', x: -165, z: -155, color: '#ef4444' },
+  { id: 'port', label: 'Cargo Port', x: 64, z: 60, color: '#10b981' },
+  { id: 'beach', label: 'Palm Beach', x: -92, z: 128, color: '#fde047' },
+  { id: 'observatory', label: 'Observatory', x: -40, z: 235, color: '#a855f7' },
+];
+
 export function buildWorldLandmarks() {
   const group = new THREE.Group();
   const disposables = [];
@@ -357,6 +366,147 @@ export function buildWorldLandmarks() {
   buoyMesh.computeBoundingSphere();
   group.add(buoyMesh);
 
+  // 11. Industrial Container Port & Gantry Cranes (east pier)
+  const containerGeo = track(new THREE.BoxGeometry(2.6, 2.7, 6.4));
+  const containerMat = track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.25 }));
+  const containerColors = ['#ef4444', '#0ea5e9', '#f59e0b', '#10b981', '#6366f1'];
+  const CONT_COUNT = 24;
+  const contInst = new THREE.InstancedMesh(containerGeo, containerMat, CONT_COUNT);
+  const cCol = new THREE.Color();
+  for (let i = 0; i < CONT_COUNT; i++) {
+    const row = Math.floor(i / 6);
+    const col = i % 6;
+    const stackH = (i % 3 === 0) ? 4.1 : 1.35;
+    dummy.position.set(48 + row * 7.5, stackH, 26 + col * 10.5);
+    dummy.rotation.set(0, (i % 2 === 0 ? 0 : 0.04), 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    contInst.setMatrixAt(i, dummy.matrix);
+    contInst.setColorAt(i, cCol.set(containerColors[i % containerColors.length]));
+  }
+  contInst.computeBoundingSphere();
+  group.add(contInst);
+
+  // 2 Port Gantry Cranes
+  const craneLegGeo = track(new THREE.BoxGeometry(1.1, 22, 1.1));
+  const craneBoomGeo = track(new THREE.BoxGeometry(28, 1.4, 2.2));
+  for (const cz of [40, 74]) {
+    const crane = new THREE.Group();
+    crane.position.set(74, 0, cz);
+    for (const lx of [-4, 4]) {
+      for (const lz of [-3.5, 3.5]) {
+        const leg = new THREE.Mesh(craneLegGeo, beaconRedMat);
+        leg.position.set(lx, 11, lz);
+        crane.add(leg);
+      }
+    }
+    const boom = new THREE.Mesh(craneBoomGeo, beaconRedMat);
+    boom.position.set(4, 22, 0);
+    crane.add(boom);
+    group.add(crane);
+  }
+
+  // 12. Palm Beach Cove & Boardwalk (SW shoreline)
+  const beachGroup = new THREE.Group();
+  beachGroup.position.set(-92, 0.05, 128);
+  const sandGeo = track(new THREE.BoxGeometry(58, 0.14, 34));
+  const sandMat = track(new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.95 }));
+  beachGroup.add(new THREE.Mesh(sandGeo, sandMat));
+  // Wooden boardwalk ramp
+  const pierGeo = track(new THREE.BoxGeometry(8, 0.5, 22));
+  const pierMat = track(new THREE.MeshStandardMaterial({ color: '#92400e', roughness: 0.88 }));
+  const pier = new THREE.Mesh(pierGeo, pierMat);
+  pier.position.set(0, 0.8, 14);
+  pier.rotation.x = -0.14;
+  beachGroup.add(pier);
+
+  // Instanced Palm Trees (8) & Beach Parasols (6)
+  const palmTrunkGeo = track(new THREE.CylinderGeometry(0.28, 0.48, 7.5, 6));
+  const palmCrownGeo = track(new THREE.ConeGeometry(2.8, 2.2, 6));
+  const palmTrunkMat = track(new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.92 }));
+  const palmCrownMat = track(new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.82 }));
+  const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, 8);
+  const palmCrowns = new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, 8);
+  for (let i = 0; i < 8; i++) {
+    const px = -22 + i * 6.2;
+    const pz = -10 + (i % 2) * 8;
+    dummy.position.set(px, 3.7, pz);
+    dummy.rotation.set(0.08 * (i % 2 ? 1 : -1), i, 0.1);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    palmTrunks.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(px + 0.4, 7.5, pz);
+    dummy.rotation.set(0, i * 0.7, 0);
+    dummy.updateMatrix();
+    palmCrowns.setMatrixAt(i, dummy.matrix);
+  }
+  palmTrunks.computeBoundingSphere();
+  palmCrowns.computeBoundingSphere();
+  beachGroup.add(palmTrunks, palmCrowns);
+  group.add(beachGroup);
+
+  // 13. Northern Mountain Summit Observatory
+  const obsY = Math.max(0, getTerrainHeightAt(-40, 235));
+  const obsGroup = new THREE.Group();
+  obsGroup.position.set(-40, obsY, 235);
+  const obsBase = new THREE.Mesh(track(new THREE.CylinderGeometry(9, 10.5, 8, 12)), concreteMat);
+  obsBase.position.y = 4;
+  obsGroup.add(obsBase);
+  const obsDome = new THREE.Mesh(track(new THREE.SphereGeometry(8.6, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)), boatHullMat);
+  obsDome.position.y = 8;
+  obsGroup.add(obsDome);
+  const obsRing = new THREE.Mesh(track(new THREE.TorusGeometry(8.8, 0.35, 6, 20)), neonCyanMat);
+  obsRing.rotation.x = Math.PI * 0.5;
+  obsRing.position.y = 8.1;
+  obsGroup.add(obsRing);
+  group.add(obsGroup);
+
+  // 14. Landing & Takeoff Cargo Plane
+  const plane = new THREE.Group();
+  const fuse = new THREE.Mesh(track(new THREE.CylinderGeometry(1.1, 0.85, 11, 10)), boatHullMat);
+  fuse.rotation.x = Math.PI * 0.5;
+  plane.add(fuse);
+  const wings = new THREE.Mesh(track(new THREE.BoxGeometry(15, 0.25, 2.4)), boatAccentMat);
+  plane.add(wings);
+  const tail = new THREE.Mesh(track(new THREE.BoxGeometry(4.6, 0.22, 1.4)), boatAccentMat);
+  tail.position.set(0, 0.3, -4.6);
+  plane.add(tail);
+  const vTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 2.4, 1.6)), beaconRedMat);
+  vTail.position.set(0, 1.3, -4.5);
+  plane.add(vTail);
+  const leftStrobe = new THREE.Mesh(track(new THREE.SphereGeometry(0.32, 6, 6)), beaconRedMat);
+  leftStrobe.position.set(-7.5, 0.1, 0);
+  const rightStrobe = new THREE.Mesh(track(new THREE.SphereGeometry(0.32, 6, 6)), neonCyanMat);
+  rightStrobe.position.set(7.5, 0.1, 0);
+  plane.add(leftStrobe, rightStrobe);
+  group.add(plane);
+
+  // 15. Collectible Golden Stunt Stars (8 exploration spots)
+  const starSpots = [
+    { x: -152, y: 2.2, z: 62, label: 'Airport Runway' },
+    { x: 126, y: 2.2, z: -96, label: 'Ferris Pier' },
+    { x: -154, y: 2.2, z: -145, label: 'Lighthouse Point' },
+    { x: 64, y: 2.2, z: 60, label: 'Cargo Port' },
+    { x: -92, y: 2.2, z: 128, label: 'Palm Beach' },
+    { x: -40, y: obsY + 2.2, z: 222, label: 'Summit Observatory' },
+    { x: -240, y: Math.max(0, getTerrainHeightAt(-240, 140)) + 2.2, z: 132, label: 'Wind Farm Ridge' },
+    { x: 0, y: 2.2, z: -88, label: 'Harbor North Bend' },
+  ];
+  const starGeo = track(new THREE.OctahedronGeometry(1.45, 0));
+  const starMat = track(new THREE.MeshStandardMaterial({
+    color: '#fde047',
+    emissive: '#f59e0b',
+    emissiveIntensity: 1.5,
+    metalness: 0.7,
+    roughness: 0.2,
+  }));
+  const starMeshes = starSpots.map((s) => {
+    const m = new THREE.Mesh(starGeo, starMat);
+    m.position.set(s.x, s.y, s.z);
+    group.add(m);
+    return { mesh: m, collected: false, ...s };
+  });
+
   function update(time, isNight = false, isLow = false) {
     // Rotate Ferris wheel & keep cabins upright
     wheelSpinner.rotation.z = time * 0.14;
@@ -398,6 +548,35 @@ export function buildWorldLandmarks() {
     }
     buoyMesh.instanceMatrix.needsUpdate = true;
 
+    // Cargo Plane landing/takeoff & bay circuit (24s loop)
+    const pt = (time % 24) / 24;
+    if (pt < 0.42) {
+      // Touchdown & takeoff roll along runway (x=-152, z=115 -> -15)
+      const u = pt / 0.42;
+      const pz = 115 - u * 130;
+      const py = u < 0.25 ? (1 - u / 0.25) * 18 + 1.8 : u > 0.72 ? ((u - 0.72) / 0.28) * 22 + 1.8 : 1.8;
+      const pitch = u < 0.25 ? -0.14 : u > 0.72 ? 0.22 : 0;
+      plane.position.set(-152, py, pz);
+      plane.rotation.set(pitch, Math.PI, 0);
+    } else {
+      // Wide banking oval over the harbor & mountains
+      const u = (pt - 0.42) / 0.58;
+      const ang = u * Math.PI * 2;
+      const px = -152 + Math.sin(ang) * 95;
+      const pz = -15 - Math.cos(ang) * 110;
+      const py = 24 + Math.sin(u * Math.PI) * 32;
+      plane.position.set(px, py, pz);
+      plane.rotation.set(0, Math.atan2(Math.cos(ang) * 95, Math.sin(ang) * 110), -0.35);
+    }
+
+    // Spin uncollected Golden Stunt Stars
+    for (let i = 0; i < starMeshes.length; i++) {
+      const sm = starMeshes[i];
+      if (sm.collected) continue;
+      sm.mesh.rotation.y = time * 2.2 + i;
+      sm.mesh.position.y = sm.y + Math.sin(time * 3.0 + i) * 0.45;
+    }
+
     // Birds circling overhead
     birdMesh.visible = !isLow;
     if (!isLow) {
@@ -417,9 +596,24 @@ export function buildWorldLandmarks() {
     }
   }
 
+  function checkStars(px, py, pz) {
+    for (let i = 0; i < starMeshes.length; i++) {
+      const sm = starMeshes[i];
+      if (sm.collected) continue;
+      const d = Math.hypot(px - sm.x, pz - sm.z);
+      if (d < 6.5 && Math.abs(py - sm.y) < 5.5) {
+        sm.collected = true;
+        sm.mesh.visible = false;
+        const totalCollected = starMeshes.filter((s) => s.collected).length;
+        return { label: sm.label, x: sm.x, y: sm.y, z: sm.z, totalCollected, totalStars: starMeshes.length };
+      }
+    }
+    return null;
+  }
+
   function dispose() {
     for (const d of disposables) d.dispose?.();
   }
 
-  return { group, update, dispose };
+  return { group, update, checkStars, dispose };
 }
