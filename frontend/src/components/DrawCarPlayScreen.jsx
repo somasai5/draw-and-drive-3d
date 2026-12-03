@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   addConstructPiece,
+  autoDecorateCity,
   clearConstructs,
   createAsphaltState,
   generateProceduralTrack,
@@ -10,6 +11,7 @@ import {
   resolveCarCollision,
   respawnCar,
   snapCoord,
+  snapToRoadEndpoint,
   stepAsphaltWorld,
   stepInteractiveObjects,
   undoConstructPiece,
@@ -126,6 +128,7 @@ export default function DrawCarPlayScreen({
   const allowStackRef = useRef(false);
   const drawPtsRef = useRef([]);
   const drawingRef = useRef(false);
+  const lineBrushRef = useRef({ active: false, lx: 0, lz: 0 });
   const panDragRef = useRef({ active: false, mode: 'pan', lx: 0, ly: 0 });
   const flyKeysRef = useRef({ w: false, s: false, a: false, d: false, q: false, e: false, shift: false, ctrl: false });
   const driftRef = useRef({ charge: 0, tier: 0 });
@@ -698,7 +701,8 @@ export default function DrawCarPlayScreen({
       drawingRef.current = true;
       const sx = snapRef.current ? snapCoord(pt.x, 2) : pt.x;
       const sz = snapRef.current ? snapCoord(pt.z, 2) : pt.z;
-      drawPtsRef.current = [{ x: sx, y: elevY + 0.16, z: sz }];
+      const snapped = snapToRoadEndpoint(st.constructs, { x: sx, y: elevY + 0.16, z: sz }, 7.5);
+      drawPtsRef.current = [snapped];
       arenaRef.current.setPreviewStroke(drawPtsRef.current);
     } else {
       const piece = makePieceAt(tool, pt.x, pt.z);
@@ -711,6 +715,10 @@ export default function DrawCarPlayScreen({
         onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece });
       } else {
         addConstructPiece(st, piece);
+      }
+      if (tool === 'barrier' || tool === 'streetlight' || tool === 'crate') {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        lineBrushRef.current = { active: true, lx: piece.x, lz: piece.z };
       }
       sounds.playClick();
     }
@@ -754,6 +762,24 @@ export default function DrawCarPlayScreen({
         arenaRef.current.setPreviewStroke(pts);
       }
     } else {
+      if (lineBrushRef.current.active && (tool === 'barrier' || tool === 'streetlight' || tool === 'crate')) {
+        const spacing = tool === 'crate' ? 4.5 : 7.0;
+        const dx = pt.x - lineBrushRef.current.lx;
+        const dz = pt.z - lineBrushRef.current.lz;
+        if (Math.hypot(dx, dz) >= spacing) {
+          const piece = makePieceAt(tool, pt.x, pt.z);
+          piece.yaw = Number(Math.atan2(-dx, -dz).toFixed(2));
+          const check = validatePiecePlacement(stateRef.current.constructs, piece, { allowStack: allowStackRef.current });
+          if (check.valid) {
+            if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece });
+            else addConstructPiece(stateRef.current, piece);
+            lineBrushRef.current.lx = piece.x;
+            lineBrushRef.current.lz = piece.z;
+            sounds.playClick();
+          }
+        }
+        return;
+      }
       const piece = makePieceAt(tool, pt.x, pt.z);
       const check = validatePiecePlacement(stateRef.current.constructs, piece, { allowStack: allowStackRef.current });
       setPlaceStatus(check);
@@ -764,11 +790,13 @@ export default function DrawCarPlayScreen({
   const onCanvasPointerUp = () => {
     photoDragRef.current.active = false;
     panDragRef.current.active = false;
+    lineBrushRef.current.active = false;
     if (!drawingRef.current) return;
     drawingRef.current = false;
     const pts = drawPtsRef.current;
     arenaRef.current?.setPreviewStroke([]);
     if (pts.length >= 2) {
+      pts[pts.length - 1] = snapToRoadEndpoint(stateRef.current.constructs, pts[pts.length - 1], 7.5, pts);
       const road = { type: 'road', points: pts, width: roadWidthRef.current };
       if (isOnline) {
         onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: road });
@@ -1348,6 +1376,25 @@ export default function DrawCarPlayScreen({
                     }}
                   >
                     🎲 Generate Track
+                  </button>
+                  <button
+                    type="button"
+                    className="dc-tool-btn"
+                    onClick={() => {
+                      const added = autoDecorateCity(stateRef.current.constructs);
+                      if (added.length === 0) {
+                        showToast('Draw a road first to auto-decorate!');
+                        return;
+                      }
+                      for (const p of added) {
+                        if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: p });
+                        else addConstructPiece(stateRef.current, p);
+                      }
+                      sounds.playLockIn();
+                      showToast(`Added ${added.length} city props!`);
+                    }}
+                  >
+                    ✨ Auto-Decorate
                   </button>
                   <button
                     type="button"

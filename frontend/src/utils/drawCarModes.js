@@ -948,3 +948,122 @@ export function generateProceduralTrack(seed = Date.now()) {
   }
   return pieces;
 }
+
+/**
+ * Snap a point to the nearest existing road endpoint (or own loop start) within maxDist.
+ */
+export function snapToRoadEndpoint(constructs, pt, maxDist = 7.5, extraPts = null) {
+  let best = null;
+  let bestD = maxDist;
+  const checkPt = (cand) => {
+    if (!cand) return;
+    const d = Math.hypot((cand.x || 0) - pt.x, (cand.z || 0) - pt.z);
+    if (d < bestD) {
+      bestD = d;
+      best = { x: cand.x, y: cand.y ?? pt.y, z: cand.z };
+    }
+  };
+  for (const c of constructs || []) {
+    if (c.type !== 'road' || !Array.isArray(c.points) || c.points.length === 0) continue;
+    checkPt(c.points[0]);
+    checkPt(c.points[c.points.length - 1]);
+  }
+  if (Array.isArray(extraPts) && extraPts.length >= 4) {
+    checkPt(extraPts[0]);
+  }
+  return best || pt;
+}
+
+/**
+ * Generate non-overlapping streetlights, grandstands, parks, and skyline towers around existing roads.
+ */
+export function autoDecorateCity(constructs) {
+  const existing = [...(constructs || [])];
+  const added = [];
+  const roads = existing.filter((c) => c.type === 'road' && Array.isArray(c.points) && c.points.length >= 2);
+  if (roads.length === 0) return added;
+
+  const isClearOfRoads = (x, z, pad = 11) => {
+    for (const r of roads) {
+      const halfW = (r.width || 6.4) * 0.5 + pad;
+      for (let i = 0; i < r.points.length - 1; i++) {
+        const a = r.points[i];
+        const b = r.points[i + 1];
+        const vx = b.x - a.x;
+        const vz = b.z - a.z;
+        const len2 = vx * vx + vz * vz;
+        const t = len2 > 0.001 ? Math.max(0, Math.min(1, ((x - a.x) * vx + (z - a.z) * vz) / len2)) : 0;
+        const px = a.x + vx * t;
+        const pz = a.z + vz * t;
+        if (Math.hypot(x - px, z - pz) < halfW) return false;
+      }
+    }
+    return true;
+  };
+
+  const tryPlace = (piece, roadPad = 9) => {
+    if (!isClearOfRoads(piece.x, piece.z, roadPad)) return false;
+    const check = validatePiecePlacement(existing, piece);
+    if (!check.valid) return false;
+    existing.push(piece);
+    added.push(piece);
+    return true;
+  };
+
+  // Roadside streetlights & grandstands along road segments
+  for (const r of roads) {
+    const step = Math.max(1, Math.floor(r.points.length / 6));
+    for (let i = 0; i < r.points.length - 1; i += step) {
+      const a = r.points[i];
+      const b = r.points[i + 1];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 3) continue;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const yaw = Number(Math.atan2(-dx, -dz).toFixed(2));
+      const side = (i % 2 === 0 ? 1 : -1) * ((r.width || 6.4) * 0.5 + 3.2);
+      tryPlace({
+        type: 'streetlight',
+        x: Number((a.x + nx * side).toFixed(1)),
+        y: 0,
+        z: Number((a.z + nz * side).toFixed(1)),
+        yaw,
+      }, 1.8);
+    }
+  }
+
+  // Compute road bounds center for outer city ring
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const r of roads) {
+    for (const pt of r.points) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.z < minZ) minZ = pt.z;
+      if (pt.z > maxZ) maxZ = pt.z;
+    }
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const radius = Math.max(45, Math.hypot(maxX - minX, maxZ - minZ) * 0.52 + 18);
+
+  const ringTypes = ['skyscraper', 'tower', 'park', 'grandstand', 'skyscraper', 'paddock', 'plaza', 'tower'];
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const rDist = radius + (i % 3) * 10;
+    const kind = ringTypes[i % ringTypes.length];
+    const px = Number((cx + Math.cos(a) * rDist).toFixed(1));
+    const pz = Number((cz + Math.sin(a) * rDist).toFixed(1));
+    const yaw = Number(Math.atan2(cx - px, cz - pz).toFixed(2));
+    tryPlace({
+      type: kind,
+      x: px,
+      y: 0,
+      z: pz,
+      yaw,
+      ...(kind === 'skyscraper' || kind === 'tower' ? { height: 32 + (i % 4) * 9 } : {}),
+    }, 10);
+  }
+  return added;
+}
