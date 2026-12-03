@@ -114,10 +114,11 @@ function createTerrainTextures() {
 function buildConstructMesh(c, mats, gltfModels = null) {
   const grp = new THREE.Group();
 
-  if (c.type === 'ramp') {
-    const w = c.width || 5.5;
-    const len = c.length || 10;
-    const h = c.height || 3.4;
+  if (c.type === 'ramp' || c.type === 'megaramp') {
+    const isMega = c.type === 'megaramp';
+    const w = c.width || (isMega ? 9.0 : 5.5);
+    const len = c.length || (isMega ? 16 : 10);
+    const h = c.height || (isMega ? 6.2 : 3.4);
 
     const shape = new THREE.Shape();
     shape.moveTo(-len * 0.5, 0);
@@ -251,10 +252,16 @@ function buildConstructMesh(c, mats, gltfModels = null) {
     }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
-  } else if (c.type === 'skyscraper') {
-    const w = c.width || 10;
-    const d = c.depth || 10;
-    const h = c.height || 34;
+  } else if (c.type === 'skyscraper' || c.type === 'helipad') {
+    const w = c.width || (c.type === 'helipad' ? 14 : 10);
+    const d = c.depth || (c.type === 'helipad' ? 14 : 10);
+    const h = c.height || (c.type === 'helipad' ? 38 : 34);
+
+    // Real paved sidewalk apron around building base
+    const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(w + 4.8, 0.24, d + 4.8), mats.concrete);
+    sidewalk.position.y = 0.12;
+    sidewalk.receiveShadow = true;
+    grp.add(sidewalk);
 
     // Ground-level lobby podium + entrance canopy
     const podium = new THREE.Mesh(new THREE.BoxGeometry(w + 0.8, 3.6, d + 0.8), mats.concrete);
@@ -285,6 +292,20 @@ function buildConstructMesh(c, mats, gltfModels = null) {
     const roof = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.9, d * 0.9), mats.concrete);
     roof.position.y = h + 0.45;
     grp.add(roof);
+
+    if (c.type === 'helipad') {
+      const padRing = new THREE.Mesh(new THREE.TorusGeometry(w * 0.28, 0.26, 8, 24), mats.cyanStrip);
+      padRing.rotation.x = Math.PI * 0.5;
+      padRing.position.y = h + 0.96;
+      grp.add(padRing);
+      const hBar1 = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.12, w * 0.34), mats.cyanStrip);
+      hBar1.position.set(-w * 0.1, h + 0.96, 0);
+      const hBar2 = hBar1.clone();
+      hBar2.position.x = w * 0.1;
+      const hCross = new THREE.Mesh(new THREE.BoxGeometry(w * 0.2, 0.12, 0.6), mats.cyanStrip);
+      hCross.position.set(0, h + 0.96, 0);
+      grp.add(hBar1, hBar2, hCross);
+    }
 
     // Rooftop HVAC unit + comms mast + beacon
     const hvac = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, 1.3, d * 0.28), mats.steel);

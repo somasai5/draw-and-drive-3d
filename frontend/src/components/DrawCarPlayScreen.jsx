@@ -42,6 +42,7 @@ const TOOL_TABS = {
   ],
   city: [
     { id: 'skyscraper', label: 'SKYSCRAPER', icon: '🏢' },
+    { id: 'helipad', label: 'HELIPAD', icon: '🚁' },
     { id: 'tower', label: 'SPIRE TOWER', icon: '🗼' },
     { id: 'plaza', label: 'CITY PLAZA', icon: '🏛' },
     { id: 'park', label: 'NATURE PARK', icon: '🌲' },
@@ -51,6 +52,7 @@ const TOOL_TABS = {
     { id: 'paddock', label: 'PADDOCK TENT', icon: '⛺' },
   ],
   stunts: [
+    { id: 'megaramp', label: 'MEGA RAMP', icon: '🚀' },
     { id: 'ring', label: 'SKY RING', icon: '⭕' },
     { id: 'crate', label: 'BARREL STACK', icon: '🛢' },
     { id: 'barrier', label: 'BARRIER', icon: '🚧' },
@@ -67,6 +69,8 @@ const TOOL_HINTS = {
   loop: '🌀 Tap anywhere to place a 360° Stunt Loop',
   tunnel: '🚇 Tap anywhere to place a Concrete Highway Tunnel',
   skyscraper: '🏢 Tap anywhere to build a Glass Skyscraper',
+  helipad: '🚁 Tap anywhere to place a Helipad Skyscraper (land on top!)',
+  megaramp: '🚀 Tap anywhere to place a 16m Mega Launch Ramp',
   tower: '🗼 Tap anywhere to build a Spire Tower',
   plaza: '🏛 Tap anywhere to place a City Plaza',
   park: '🌲 Tap anywhere to place a Pine Nature Park',

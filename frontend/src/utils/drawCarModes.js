@@ -88,8 +88,8 @@ export function addConstructPiece(state, piece) {
 export function getPieceFootprint(piece) {
   const type = piece.type;
   const base = piece.y || 0;
-  if (type === 'skyscraper') {
-    return { hw: (piece.width || 10) * 0.5, hd: (piece.depth || 10) * 0.5, h: piece.height || 34, base };
+  if (type === 'skyscraper' || type === 'helipad') {
+    return { hw: (piece.width || (type === 'helipad' ? 14 : 10)) * 0.5, hd: (piece.depth || (type === 'helipad' ? 14 : 10)) * 0.5, h: piece.height || (type === 'helipad' ? 38 : 34), base };
   }
   if (type === 'tower') {
     return { hw: (piece.width || 9) * 0.5, hd: (piece.depth || 9) * 0.5, h: piece.height || 40, base };
@@ -97,7 +97,10 @@ export function getPieceFootprint(piece) {
   if (type === 'plaza') return { hw: 7, hd: 7, h: 0.4, base };
   if (type === 'park') return { hw: 8, hd: 8, h: 4.5, base };
   if (type === 'fountain') return { hw: 6.2, hd: 6.2, h: 2.8, base };
-  if (type === 'ramp') return { hw: (piece.width || 5.5) * 0.5, hd: (piece.length || 10) * 0.5, h: piece.height || 3.4, base };
+  if (type === 'ramp' || type === 'megaramp') {
+    const isMega = type === 'megaramp';
+    return { hw: (piece.width || (isMega ? 9.0 : 5.5)) * 0.5, hd: (piece.length || (isMega ? 16 : 10)) * 0.5, h: piece.height || (isMega ? 6.2 : 3.4), base };
+  }
   if (type === 'bridge') return { hw: (piece.width || 5.5) * 0.5, hd: (piece.length || 14) * 0.5, h: piece.height || 3.2, base };
   if (type === 'tunnel') return { hw: 4.0, hd: 9.0, h: 6.1, base };
   if (type === 'loop') return { hw: 3.5, hd: 9.5, h: 19, base };
@@ -270,7 +273,7 @@ export function getStackHeightAt(constructs, x, z) {
   let topY = 0;
   for (const c of constructs) {
     const base = c.y || 0;
-    if (c.type === 'skyscraper' || c.type === 'tower') {
+    if (c.type === 'skyscraper' || c.type === 'tower' || c.type === 'helipad') {
       const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
       const hw = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5;
       const hd = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5;
@@ -336,7 +339,7 @@ export function sampleSurfaceAt(constructs, x, z, currentY = 0) {
 
   for (const c of constructs) {
     const base = c.y || 0;
-    if (c.type === 'ramp') {
+    if (c.type === 'ramp' || c.type === 'megaramp') {
       const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
       const halfW = (c.width || 5.5) * 0.5;
       const halfL = (c.length || 10) * 0.5;
@@ -531,7 +534,7 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
   // Solid Collisions (Prevent driving below/inside buildings, ramp backs, tunnel walls, fountains & barriers)
   for (const c of state.constructs) {
     const base = c.y || 0;
-    if (c.type === 'skyscraper' || c.type === 'tower') {
+    if (c.type === 'skyscraper' || c.type === 'tower' || c.type === 'helipad') {
       const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
       const halfW = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5 + 1.3;
       const halfD = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5 + 1.3;
@@ -548,7 +551,7 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
         r.vx *= -0.4;
         r.vz *= -0.4;
       }
-    } else if (c.type === 'ramp') {
+    } else if (c.type === 'ramp' || c.type === 'megaramp') {
       const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
       const halfW = (c.width || 5.5) * 0.5 + 0.9;
       const halfL = (c.length || 10) * 0.5 + 0.9;

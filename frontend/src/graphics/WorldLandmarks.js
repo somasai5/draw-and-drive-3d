@@ -442,6 +442,28 @@ export function buildWorldLandmarks() {
   }
   group.add(depotGroup);
 
+  // 11D. Crisp White Zebra Crosswalks at main Grand City intersections (single InstancedMesh)
+  const cwCenters = [[0, 54], [0, -48], [64, 54], [64, -48]];
+  const cwGeo = track(new THREE.PlaneGeometry(0.75, 3.2));
+  cwGeo.rotateX(-Math.PI * 0.5);
+  const cwMat = track(new THREE.MeshBasicMaterial({ color: '#f8fafc', polygonOffset: true, polygonOffsetFactor: -3 }));
+  const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, cwCenters.length * 10);
+  let cwIdx = 0;
+  for (const [ix, iz] of cwCenters) {
+    for (let s = -2; s <= 2; s++) {
+      dummy.position.set(ix + s * 1.5, 0.21, iz + 6.4);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      cwInst.setMatrixAt(cwIdx++, dummy.matrix);
+      dummy.position.set(ix + s * 1.5, 0.21, iz - 6.4);
+      dummy.updateMatrix();
+      cwInst.setMatrixAt(cwIdx++, dummy.matrix);
+    }
+  }
+  cwInst.computeBoundingSphere();
+  group.add(cwInst);
+
   // 12. Palm Beach Cove & Boardwalk (SW shoreline)
   const beachGroup = new THREE.Group();
   beachGroup.position.set(-92, 0.05, 128);

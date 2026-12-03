@@ -8,8 +8,8 @@ const PORT = process.env.PORT || 3001;
 const MAX_PIECES_PER_ROOM = 400;
 const MAX_ROAD_POINTS = 250;
 const ALLOWED_TYPES = new Set([
-  'road', 'ramp', 'bridge', 'boost', 'loop', 'tunnel',
-  'skyscraper', 'tower', 'plaza', 'park', 'fountain', 'streetlight',
+  'road', 'ramp', 'megaramp', 'bridge', 'boost', 'loop', 'tunnel',
+  'skyscraper', 'tower', 'helipad', 'plaza', 'park', 'fountain', 'streetlight',
   'ring', 'crate', 'barrier', 'startline', 'checkpoint', 'grandstand', 'paddock',
 ]);
 
