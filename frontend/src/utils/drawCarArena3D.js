@@ -35,6 +35,7 @@ import { createHarborWaterMaterial, createWaterNormalTexture } from '../graphics
 import { buildProceduralCitySkyline } from '../graphics/CityBuilder';
 import { buildVegetationSystem } from '../graphics/VegetationBuilder';
 import { createFinishPass } from '../graphics/FinishPass';
+import { buildWorldLandmarks } from '../graphics/WorldLandmarks';
 
 const SPARK_CAP = 140;
 const SKID_CAP = 360;
@@ -1059,6 +1060,8 @@ export class DrawCarArena3D {
       concreteMat: this.constructMats.concrete,
     });
     this.scene.add(this.vegetation.group);
+    this.worldLandmarks = buildWorldLandmarks();
+    this.scene.add(this.worldLandmarks.group);
     this._setupSparkPool();
     this._setupSkidPool();
     this._setupTrafficPool();
@@ -1080,6 +1083,7 @@ export class DrawCarArena3D {
     if (this.panelBGroup) this.gfx.setupObject(this.panelBGroup);
     if (this.distantSkyline) this.gfx.setupObject(this.distantSkyline);
     if (this.vegetation?.group) this.gfx.setupObject(this.vegetation.group);
+    if (this.worldLandmarks?.group) this.gfx.setupObject(this.worldLandmarks.group);
     if (this.trafficCars) this.trafficCars.forEach((t) => this.gfx.setupObject(t.mesh));
     this.setTimeOfDay('noon');
     this._setupCloudsAndNightSky();
@@ -2143,6 +2147,7 @@ export class DrawCarArena3D {
         this.waterNormalTex.offset.set(state.time * 0.035, state.time * -0.022);
       }
     }
+    this.worldLandmarks?.update(state.time, this.timeOfDay === 'night', this.qualityKey === 'low');
 
     // Car water splash particles when driving through harbor water
     if ((p.z < -121 || p.x > 33) && p.y < 0.6 && p.speed > 4 && Math.random() < 0.65) {
@@ -2386,6 +2391,7 @@ export class DrawCarArena3D {
     if (this.distantSkyline) disposeObject3D(this.distantSkyline);
     if (this.panelBGroup) disposeObject3D(this.panelBGroup);
     if (this.vegetation?.group) disposeObject3D(this.vegetation.group);
+    this.worldLandmarks?.dispose();
     this.startSignTex?.dispose();
     this.checkpointSignTex?.dispose();
     this.cityPad?.geometry?.dispose();
