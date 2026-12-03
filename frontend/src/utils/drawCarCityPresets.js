@@ -408,7 +408,70 @@ export const STARTER_BLUEPRINTS = {
       { type: 'tower', x: 72, y: 0, z: -60, yaw: -0.1, width: 12, depth: 12, height: 58 },
     ],
   },
+  overdrive: {
+    name: 'Overdrive City Grid',
+    pieces: buildOverdriveCityPieces(),
+  },
 };
+
+function buildOverdriveCityPieces() {
+  const pieces = [];
+  const avenues = [-64, 0, 64];
+  // Intersecting North-South and East-West avenues
+  for (const x of avenues) {
+    pieces.push({
+      type: 'road',
+      width: 9.2,
+      points: [{ x, y: 0.16, z: 96 }, { x, y: 0.16, z: -96 }],
+    });
+  }
+  for (const z of avenues) {
+    pieces.push({
+      type: 'road',
+      width: 9.2,
+      points: [{ x: -96, y: 0.16, z }, { x: 96, y: 0.16, z }],
+    });
+  }
+  // Startline, checkpoints, boosts & central stunt jump
+  pieces.push({ type: 'startline', x: 0, y: 0, z: 22, yaw: 0 });
+  pieces.push({ type: 'boost', x: 0, y: 0, z: -28, yaw: 0 });
+  pieces.push({ type: 'checkpoint', x: 64, y: 0, z: -32, yaw: 0 });
+  pieces.push({ type: 'checkpoint', x: -64, y: 0, z: -32, yaw: Math.PI });
+  pieces.push({ type: 'boost', x: 32, y: 0, z: -64, yaw: Math.PI * 0.5 });
+  pieces.push({ type: 'ramp', x: 0, y: 0, z: -78, yaw: 0, width: 7.5, length: 11, height: 3.8 });
+  pieces.push({ type: 'ring', x: 0, y: 6.5, z: -92, yaw: 0 });
+
+  // City blocks centered at (-32, -32), (32, -32), (-32, 32), (32, 32) & outer blocks
+  const blockCenters = [
+    [-32, -32, 'skyscraper', 54],
+    [32, -32, 'tower', 64],
+    [-32, 32, 'fountain', 0],
+    [32, 32, 'park', 0],
+    [-32, -88, 'tower', 48],
+    [32, -88, 'skyscraper', 44],
+    [-88, -32, 'plaza', 0],
+    [88, -32, 'grandstand', -Math.PI * 0.5],
+    [-88, 32, 'skyscraper', 38],
+    [88, 32, 'tower', 52],
+    [-32, 88, 'park', 0],
+    [32, 88, 'plaza', 0],
+  ];
+  for (const [bx, bz, kind, extra] of blockCenters) {
+    if (kind === 'skyscraper' || kind === 'tower') {
+      pieces.push({ type: kind, x: bx, y: 0, z: bz, yaw: 0, width: 14, depth: 14, height: extra });
+    } else if (kind === 'grandstand') {
+      pieces.push({ type: kind, x: bx, y: 0, z: bz, yaw: extra });
+    } else {
+      pieces.push({ type: kind, x: bx, y: 0, z: bz, yaw: 0 });
+    }
+  }
+  // Boulevard streetlights
+  for (const sz of [-46, -16, 16, 46]) {
+    pieces.push({ type: 'streetlight', x: 6.2, y: 0, z: sz, yaw: Math.PI });
+    pieces.push({ type: 'streetlight', x: -6.2, y: 0, z: sz, yaw: 0 });
+  }
+  return pieces;
+}
 
 export function saveBlueprintToStorage(constructs) {
   try {

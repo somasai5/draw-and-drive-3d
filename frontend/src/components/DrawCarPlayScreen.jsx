@@ -26,6 +26,7 @@ import {
 } from '../utils/drawCarCityPresets';
 import { DrawCarArena3D } from '../utils/drawCarArena3D';
 import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
+import { getTerrainHeightAt } from '../utils/terrain';
 import { sounds } from '../utils/audio';
 import { useGameKeyboard, useInputMode } from '../utils/useInputMode';
 import './DrawCarPlayScreen.css';
@@ -122,6 +123,8 @@ export default function DrawCarPlayScreen({
   const buildModeRef = useRef(false);
   const photoModeRef = useRef(false);
   const photoDragRef = useRef({ active: false, lx: 0, ly: 0 });
+  const walkModeRef = useRef(false);
+  const walkerRef = useRef({ x: 0, y: 0, z: 0, vy: 0, yaw: 0, speed: 0, grounded: true });
   const buildToolRef = useRef('road');
   const buildHeightRef = useRef(0);
   const yawStepRef = useRef(0);
@@ -138,6 +141,7 @@ export default function DrawCarPlayScreen({
 
   const [buildMode, setBuildMode] = useState(false);
   const [photoMode, setPhotoMode] = useState(false);
+  const [walkMode, setWalkMode] = useState(false);
   const [photoFov, setPhotoFov] = useState(50);
   const [underglow, setUnderglow] = useState(true);
   const [musicOn, setMusicOn] = useState(() => sounds.isMusicEnabled());
@@ -195,6 +199,11 @@ export default function DrawCarPlayScreen({
   }, [photoMode]);
 
   useEffect(() => {
+    walkModeRef.current = walkMode;
+    if (walkMode) sounds.stopCarAudio();
+  }, [walkMode]);
+
+  useEffect(() => {
     buildToolRef.current = buildTool;
     if (buildTool === 'road' || buildTool === 'pan' || buildTool === 'erase') {
       arenaRef.current?.setGhostPreview(null);
@@ -246,6 +255,40 @@ export default function DrawCarPlayScreen({
     if (k === 'p') {
       setPhotoMode((pm) => !pm);
       setShowSettings(false);
+      return;
+    }
+    if (k === 'f' && !buildModeRef.current && !photoModeRef.current) {
+      if (walkModeRef.current) {
+        setWalkMode(false);
+        sounds.playPop();
+        showToast('Entered Car');
+      } else {
+        const p = stateRef.current.player;
+        if (p.speed > 9) {
+          showToast('Slow down to exit car!');
+          return;
+        }
+        walkerRef.current = {
+          x: p.x - Math.cos(p.yaw) * 2.4,
+          y: p.y,
+          z: p.z + Math.sin(p.yaw) * 2.4,
+          vy: 0,
+          yaw: p.yaw,
+          speed: 0,
+          grounded: true,
+        };
+        setWalkMode(true);
+        sounds.stopCarAudio();
+        sounds.playPop();
+        showToast('On Foot (WASD Walk · Shift Sprint · Space Jump · F Enter)');
+      }
+      return;
+    }
+    if (e.code === 'Space' && walkModeRef.current && walkerRef.current.grounded) {
+      e.preventDefault();
+      walkerRef.current.vy = 8.2;
+      walkerRef.current.grounded = false;
+      sounds.playPop();
       return;
     }
     if (e.key === 'Escape' && photoModeRef.current) {
@@ -410,6 +453,36 @@ export default function DrawCarPlayScreen({
         if (fwd !== 0 || right !== 0 || up !== 0) {
           const mult = fk.shift ? 2.5 : fk.ctrl ? 0.35 : 1;
           arena.flyBuildCamera(fwd, right, up, rawDt, mult);
+        }
+      } else if (walkModeRef.current) {
+        sounds.stopCarAudio();
+        const w = walkerRef.current;
+        const inp = inputRef.current;
+        const turn = (inp.steer || 0);
+        w.yaw -= turn * 2.6 * rawDt;
+        const move = (inp.throttle || 0) - (inp.brake || 0);
+        const maxSpd = inp.boost ? 11.5 : 6.2;
+        w.speed = Math.abs(move) * maxSpd;
+        const fwdX = -Math.sin(w.yaw);
+        const fwdZ = -Math.cos(w.yaw);
+        w.x += fwdX * move * maxSpd * rawDt;
+        w.z += fwdZ * move * maxSpd * rawDt;
+        w.vy -= 22 * rawDt;
+        w.y += w.vy * rawDt;
+        const groundY = Math.max(0, getTerrainHeightAt(w.x, w.z));
+        if (w.y <= groundY) {
+          w.y = groundY;
+          w.vy = 0;
+          w.grounded = true;
+        }
+        const star = arena.checkWorldStars(w.x, w.y, w.z);
+        if (star) {
+          st.stuntScore += 500;
+          st.player.nitro = Math.min(100, st.player.nitro + 35);
+          sounds.playSparkle();
+          arena.triggerImpactVfx(star.x, star.y, star.z, '#fde047', 16);
+          if (star.totalCollected === star.totalStars) arena.triggerFireworks();
+          showToast(`⭐ ${star.label} (${star.totalCollected}/${star.totalStars}) +500!`);
         }
       } else {
         if (comboRef.current.timer > 0) {
@@ -641,8 +714,16 @@ export default function DrawCarPlayScreen({
       }
 
       const debugBuffers = debugPhysicsRef.current && rapierRef.current ? rapierRef.current.getDebugBuffers() : null;
-      arena.renderState(st, { buildMode: buildModeRef.current, photoMode: photoModeRef.current, opponent: oppRef.current, dt: rawDt, debugBuffers });
-      if (!buildModeRef.current && !photoModeRef.current) {
+      arena.renderState(st, {
+        buildMode: buildModeRef.current,
+        photoMode: photoModeRef.current,
+        walkMode: walkModeRef.current,
+        walker: walkerRef.current,
+        opponent: oppRef.current,
+        dt: rawDt,
+        debugBuffers,
+      });
+      if (!buildModeRef.current && !photoModeRef.current && !walkModeRef.current) {
         const slipping = Boolean(
           st.player.grounded &&
           st.player.speed > 10 &&
@@ -974,6 +1055,41 @@ export default function DrawCarPlayScreen({
 
               <div className="dc-settings-wrap">
                 <div className="dc-glass-pill">
+                  {!buildMode && (
+                    <button
+                      type="button"
+                      className={`dc-nav-btn dc-nav-btn--icon ${walkMode ? 'dc-nav-btn--active' : ''}`}
+                      title="Walk / Enter Car (F)"
+                      onClick={() => {
+                        if (walkMode) {
+                          setWalkMode(false);
+                          sounds.playPop();
+                          showToast('Entered Car');
+                        } else {
+                          const p = stateRef.current.player;
+                          if (p.speed > 9) {
+                            showToast('Slow down to exit car!');
+                            return;
+                          }
+                          walkerRef.current = {
+                            x: p.x - Math.cos(p.yaw) * 2.4,
+                            y: p.y,
+                            z: p.z + Math.sin(p.yaw) * 2.4,
+                            vy: 0,
+                            yaw: p.yaw,
+                            speed: 0,
+                            grounded: true,
+                          };
+                          setWalkMode(true);
+                          sounds.stopCarAudio();
+                          sounds.playPop();
+                          showToast('On Foot (WASD · Shift Sprint · Space Jump · F Enter)');
+                        }
+                      }}
+                    >
+                      {walkMode ? '🏎️' : '🚶'}
+                    </button>
+                  )}
                   {!buildMode && (
                     <button
                       type="button"
@@ -1383,6 +1499,9 @@ export default function DrawCarPlayScreen({
                   </button>
                   <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('figure8')}>
                     Figure-8 Overpass
+                  </button>
+                  <button type="button" className="dc-tool-btn" onClick={() => handleLoadStarter('overdrive')}>
+                    🏙️ Overdrive City
                   </button>
                   <button
                     type="button"

@@ -2007,7 +2007,49 @@ export class DrawCarArena3D {
     }
   }
 
-  renderState(state, { buildMode = false, photoMode = false, opponent = null, dt = 1 / 60, debugBuffers = null } = {}) {
+  _buildDriverAvatar(accent = '#38bdf8') {
+    const grp = new THREE.Group();
+    const suitMat = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.45, metalness: 0.15 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.75 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.2, metalness: 0.3 });
+    const visorMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.08, metalness: 0.9 });
+
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.3), suitMat);
+    torso.position.y = 1.08;
+    torso.castShadow = true;
+    grp.add(torso);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), helmetMat);
+    head.position.y = 1.64;
+    head.castShadow = true;
+    grp.add(head);
+
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.18), visorMat);
+    visor.position.set(0, 1.65, -0.15);
+    grp.add(visor);
+
+    const legGeo = new THREE.BoxGeometry(0.18, 0.68, 0.2);
+    legGeo.translate(0, -0.34, 0);
+    const leftLeg = new THREE.Mesh(legGeo, darkMat);
+    leftLeg.position.set(-0.14, 0.74, 0);
+    leftLeg.castShadow = true;
+    const rightLeg = new THREE.Mesh(legGeo, darkMat);
+    rightLeg.position.set(0.14, 0.74, 0);
+    rightLeg.castShadow = true;
+
+    const armGeo = new THREE.BoxGeometry(0.15, 0.56, 0.16);
+    armGeo.translate(0, -0.26, 0);
+    const leftArm = new THREE.Mesh(armGeo, suitMat);
+    leftArm.position.set(-0.36, 1.36, 0);
+    const rightArm = new THREE.Mesh(armGeo, suitMat);
+    rightArm.position.set(0.36, 1.36, 0);
+
+    grp.add(leftLeg, rightLeg, leftArm, rightArm);
+    grp.userData = { leftLeg, rightLeg, leftArm, rightArm };
+    return grp;
+  }
+
+  renderState(state, { buildMode = false, photoMode = false, walkMode = false, walker = null, opponent = null, dt = 1 / 60, debugBuffers = null } = {}) {
     const safeDt = Math.min(0.1, Math.max(0.001, dt));
     const p = state.player;
     if (!this.carMesh) {
@@ -2315,6 +2357,28 @@ export class DrawCarArena3D {
       this.buildGrid.position.set(Math.round(focusX / 4) * 4, 0.04, Math.round(focusZ / 4) * 4);
     }
 
+    if (walkMode && walker) {
+      if (!this.driverMesh) {
+        const paint = CAR_PAINTS.find((cp) => cp.id === p.paintId) || CAR_PAINTS[0];
+        this.driverMesh = this._buildDriverAvatar(paint.accent);
+        this.gfx?.setupObject(this.driverMesh);
+        this.scene.add(this.driverMesh);
+      }
+      this.driverMesh.visible = true;
+      this.driverMesh.position.set(walker.x, walker.y, walker.z);
+      this.driverMesh.rotation.set(0, walker.yaw, 0);
+      const swing = walker.speed > 0.25 ? Math.sin(state.time * (walker.speed > 7 ? 14 : 9)) * Math.min(0.65, walker.speed * 0.08) : 0;
+      const u = this.driverMesh.userData;
+      if (u.leftLeg) {
+        u.leftLeg.rotation.x = swing;
+        u.rightLeg.rotation.x = -swing;
+        u.leftArm.rotation.x = -swing * 0.85;
+        u.rightArm.rotation.x = swing * 0.85;
+      }
+    } else if (this.driverMesh) {
+      this.driverMesh.visible = false;
+    }
+
     if (photoMode) {
       const px = p.x + Math.sin(this.photoCam.yaw) * Math.cos(this.photoCam.pitch) * this.photoCam.dist;
       const py = p.y + 1.0 + Math.sin(this.photoCam.pitch) * this.photoCam.dist;
@@ -2338,6 +2402,21 @@ export class DrawCarArena3D {
       this.camLook.lerp(this._tmpTargetLook, lookAlpha);
       if (Math.abs(this.camera.fov - 56) > 0.2) {
         this.camera.fov += (56 - this.camera.fov) * (1 - Math.exp(-CAMERA_CONFIG.driveFovDamping * safeDt));
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
+    } else if (walkMode && walker) {
+      const fwdX = -Math.sin(walker.yaw);
+      const fwdZ = -Math.cos(walker.yaw);
+      const posAlpha = 1 - Math.exp(-10 * safeDt);
+      const lookAlpha = 1 - Math.exp(-14 * safeDt);
+      this._tmpTargetPos.set(walker.x - fwdX * 5.2, walker.y + 2.55, walker.z - fwdZ * 5.2);
+      this._tmpTargetLook.set(walker.x + fwdX * 3.5, walker.y + 1.45, walker.z + fwdZ * 3.5);
+      this.camPos.lerp(this._tmpTargetPos, posAlpha);
+      this.camLook.lerp(this._tmpTargetLook, lookAlpha);
+      if (Math.abs(this.camera.fov - 60) > 0.2) {
+        this.camera.fov += (60 - this.camera.fov) * (1 - Math.exp(-8 * safeDt));
         this.camera.updateProjectionMatrix();
       }
       this.camera.position.copy(this.camPos);
@@ -2384,7 +2463,7 @@ export class DrawCarArena3D {
 
     if (this.finishPass) {
       this.finishPass.uniforms.uTime.value = state.time;
-      this.finishPass.uniforms.uSpeedRatio.value = (buildMode || photoMode) ? 0 : Math.min(1, p.speed / 36);
+      this.finishPass.uniforms.uSpeedRatio.value = (buildMode || photoMode || walkMode) ? 0 : Math.min(1, p.speed / 36);
     }
 
     if (debugBuffers && debugBuffers.vertices?.length) {
@@ -2475,6 +2554,7 @@ export class DrawCarArena3D {
     this.moonMesh?.geometry?.dispose();
     this.moonMesh?.material?.dispose();
     if (this.carMesh) disposeObject3D(this.carMesh);
+    if (this.driverMesh) disposeObject3D(this.driverMesh);
     if (this.oppCarMesh) disposeObject3D(this.oppCarMesh);
     if (this.ghostCarMesh) disposeObject3D(this.ghostCarMesh);
     this.debugLines?.geometry?.dispose();
