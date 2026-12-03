@@ -194,9 +194,11 @@ export function buildWorldLandmarks() {
   }));
   group.add(birdMesh);
 
-  // 6. Hilltop Wind Farm (5 giant turbines on outer ridges)
+  // 6. Outer Ridge Wind Farm (14 turbines encircling the valley hills)
   const turbineCoords = [
-    [-240, 140], [-195, 220], [-120, 265], [-290, 45], [-265, -75],
+    [-210, -110], [-195, -55], [-210, 5], [-225, 65], [-205, 130], [-165, 180],
+    [185, -105], [205, -45], [215, 25], [205, 95], [175, 155],
+    [-115, 225], [0, 245], [115, 220],
   ];
   const mastGeo = track(new THREE.CylinderGeometry(0.65, 1.35, 34, 8));
   const hubGeo = track(new THREE.SphereGeometry(1.4, 8, 8));
@@ -366,19 +368,23 @@ export function buildWorldLandmarks() {
   buoyMesh.computeBoundingSphere();
   group.add(buoyMesh);
 
-  // 11. Industrial Container Port & Gantry Cranes (east pier)
+  // 11. Industrial Container Port & Gantry Cranes (east terminal apron)
+  const portApron = new THREE.Mesh(track(new THREE.BoxGeometry(62, 0.14, 96)), deckMat);
+  portApron.position.set(102, 0.06, 0);
+  group.add(portApron);
+
   const containerGeo = track(new THREE.BoxGeometry(2.6, 2.7, 6.4));
   const containerMat = track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72, metalness: 0.25 }));
   const containerColors = ['#ef4444', '#0ea5e9', '#f59e0b', '#10b981', '#6366f1'];
-  const CONT_COUNT = 24;
+  const CONT_COUNT = 36;
   const contInst = new THREE.InstancedMesh(containerGeo, containerMat, CONT_COUNT);
   const cCol = new THREE.Color();
   for (let i = 0; i < CONT_COUNT; i++) {
     const row = Math.floor(i / 6);
     const col = i % 6;
     const stackH = (i % 3 === 0) ? 4.1 : 1.35;
-    dummy.position.set(48 + row * 7.5, stackH, 26 + col * 10.5);
-    dummy.rotation.set(0, (i % 2 === 0 ? 0 : 0.04), 0);
+    dummy.position.set(78 + row * 7.4, stackH, -36 + col * 13.5);
+    dummy.rotation.set(0, 0, 0);
     dummy.scale.setScalar(1);
     dummy.updateMatrix();
     contInst.setMatrixAt(i, dummy.matrix);
@@ -387,12 +393,12 @@ export function buildWorldLandmarks() {
   contInst.computeBoundingSphere();
   group.add(contInst);
 
-  // 2 Port Gantry Cranes
+  // 3 Port Gantry Cranes
   const craneLegGeo = track(new THREE.BoxGeometry(1.1, 22, 1.1));
   const craneBoomGeo = track(new THREE.BoxGeometry(28, 1.4, 2.2));
-  for (const cz of [40, 74]) {
+  for (const cz of [-28, 2, 32]) {
     const crane = new THREE.Group();
-    crane.position.set(74, 0, cz);
+    crane.position.set(118, 0, cz);
     for (const lx of [-4, 4]) {
       for (const lz of [-3.5, 3.5]) {
         const leg = new THREE.Mesh(craneLegGeo, beaconRedMat);
@@ -405,6 +411,36 @@ export function buildWorldLandmarks() {
     crane.add(boom);
     group.add(crane);
   }
+
+  // 11B. Monumental Glowing Obelisk Plaza (center-right district)
+  const obeliskPlaza = new THREE.Group();
+  obeliskPlaza.position.set(28, 0.08, -10);
+  obeliskPlaza.add(new THREE.Mesh(track(new THREE.CylinderGeometry(16, 17, 0.35, 24)), concreteMat));
+  const step2 = new THREE.Mesh(track(new THREE.CylinderGeometry(10, 11, 0.65, 24)), concreteMat);
+  step2.position.y = 0.5;
+  obeliskPlaza.add(step2);
+  const spire = new THREE.Mesh(track(new THREE.CylinderGeometry(0.65, 2.4, 28, 4)), warmGlowMat);
+  spire.position.y = 14.5;
+  spire.rotation.y = Math.PI * 0.25;
+  obeliskPlaza.add(spire);
+  group.add(obeliskPlaza);
+
+  // 11C. South-East Logistics & Paddock Depot Yard
+  const depotGroup = new THREE.Group();
+  depotGroup.position.set(66, 0.06, 78);
+  depotGroup.add(new THREE.Mesh(track(new THREE.BoxGeometry(56, 0.14, 34)), deckMat));
+  const depotHall = new THREE.Mesh(track(new THREE.BoxGeometry(16, 4.8, 7)), boatHullMat);
+  depotHall.position.set(0, 2.5, 0);
+  depotGroup.add(depotHall);
+  const pitGantry = new THREE.Mesh(track(new THREE.BoxGeometry(12, 0.9, 1.2)), beaconRedMat);
+  pitGantry.position.set(16, 6.2, -12);
+  depotGroup.add(pitGantry);
+  for (const px of [10.5, 21.5]) {
+    const leg = new THREE.Mesh(track(new THREE.BoxGeometry(0.8, 6.4, 0.8)), beaconRedMat);
+    leg.position.set(px, 3.2, -12);
+    depotGroup.add(leg);
+  }
+  group.add(depotGroup);
 
   // 12. Palm Beach Cove & Boardwalk (SW shoreline)
   const beachGroup = new THREE.Group();

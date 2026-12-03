@@ -416,70 +416,42 @@ export const STARTER_BLUEPRINTS = {
 
 function buildOverdriveCityPieces() {
   const pieces = [];
-  // Sweeping outer perimeter boulevard ring (like the Grand City Ring)
-  pieces.push({
-    type: 'road',
-    width: 9.2,
-    points: [
-      { x: -112, y: 0.16, z: 112 },
-      { x: 112, y: 0.16, z: 112 },
-      { x: 112, y: 0.16, z: -112 },
-      { x: -112, y: 0.16, z: -112 },
-      { x: -112, y: 0.16, z: 112 },
-    ],
-  });
-  const avenues = [-72, -24, 24, 72];
-  // Intersecting 4x4 North-South and East-West avenues with painted lanes
-  for (const x of avenues) {
-    pieces.push({
-      type: 'road',
-      width: 9.2,
-      points: [{ x, y: 0.16, z: 108 }, { x, y: 0.16, z: -108 }],
+  // Sweeping curved outer Ring Boulevard matching the Grand City Ring
+  const ringPts = [];
+  const ringSegs = 28;
+  for (let i = 0; i <= ringSegs; i++) {
+    const a = (i / ringSegs) * Math.PI * 2;
+    const rx = Math.cos(a) * 145;
+    const rz = Math.sin(a) * 108;
+    ringPts.push({
+      x: Number(rx.toFixed(1)),
+      y: 0.16,
+      z: Number((rz < -78 ? -78 : rz).toFixed(1)),
     });
   }
-  for (const z of avenues) {
-    pieces.push({
-      type: 'road',
-      width: 9.2,
-      points: [{ x: -108, y: 0.16, z }, { x: 108, y: 0.16, z }],
-    });
-  }
-  // Startline, checkpoints, boosts & central stunt jump
-  pieces.push({ type: 'startline', x: 24, y: 0, z: 48, yaw: 0 });
-  pieces.push({ type: 'boost', x: 24, y: 0, z: 0, yaw: 0 });
-  pieces.push({ type: 'checkpoint', x: 72, y: 0, z: -48, yaw: 0 });
-  pieces.push({ type: 'checkpoint', x: -72, y: 0, z: -48, yaw: Math.PI });
-  pieces.push({ type: 'boost', x: -24, y: 0, z: -72, yaw: Math.PI * 0.5 });
-  pieces.push({ type: 'ramp', x: -24, y: 0, z: -92, yaw: 0, width: 7.5, length: 11, height: 3.8 });
-  pieces.push({ type: 'ring', x: -24, y: 6.5, z: -106, yaw: 0 });
+  pieces.push({ type: 'road', width: 9.4, points: ringPts });
 
-  // Fill all 9 inner blocks + outer blocks so there's zero barren gap
-  const centers = [-48, 0, 48];
-  const blockKinds = [
-    ['skyscraper', 56], ['fountain', 0], ['tower', 64],
-    ['park', 0], ['plaza', 0], ['skyscraper', 48],
-    ['grandstand', -Math.PI * 0.5], ['tower', 52], ['park', 0],
-  ];
-  let idx = 0;
-  for (const bx of centers) {
-    for (const bz of centers) {
-      const [kind, extra] = blockKinds[idx % blockKinds.length];
-      idx++;
-      if (kind === 'skyscraper' || kind === 'tower') {
-        pieces.push({ type: kind, x: bx, y: 0, z: bz, yaw: 0, width: 14, depth: 14, height: extra });
-      } else if (kind === 'grandstand') {
-        pieces.push({ type: kind, x: bx, y: 0, z: bz, yaw: extra });
-      } else {
-        pieces.push({ type: kind, x: bx, y: 0, z: bz, yaw: 0 });
-      }
-    }
-  }
-  // Outer perimeter blocks
+  // Central North-South Grand Avenue & East-West Cross Boulevards
+  pieces.push({ type: 'road', width: 9.2, points: [{ x: 0, y: 0.16, z: 108 }, { x: 0, y: 0.16, z: -78 }] });
+  pieces.push({ type: 'road', width: 8.8, points: [{ x: -140, y: 0.16, z: 54 }, { x: 140, y: 0.16, z: 54 }] });
+  pieces.push({ type: 'road', width: 8.8, points: [{ x: -135, y: 0.16, z: -48 }, { x: 135, y: 0.16, z: -48 }] });
+  pieces.push({ type: 'road', width: 8.8, points: [{ x: 64, y: 0.16, z: 102 }, { x: 64, y: 0.16, z: -78 }] });
+
+  // Startline, checkpoints & boost avenues
+  pieces.push({ type: 'startline', x: 0, y: 0, z: 24, yaw: 0 });
+  pieces.push({ type: 'boost', x: 0, y: 0, z: -16, yaw: 0 });
+  pieces.push({ type: 'checkpoint', x: 64, y: 0, z: 0, yaw: 0 });
+  pieces.push({ type: 'checkpoint', x: -120, y: 0, z: 0, yaw: Math.PI });
+  pieces.push({ type: 'boost', x: 0, y: 0, z: -78, yaw: Math.PI * 0.5 });
+
+  // Downtown Skyscrapers framing the Obelisk Plaza (center-right)
   for (const [bx, bz, kind, h] of [
-    [-96, -48, 'skyscraper', 46], [-96, 0, 'plaza', 0], [-96, 48, 'tower', 54],
-    [96, -48, 'tower', 58], [96, 0, 'park', 0], [96, 48, 'skyscraper', 44],
-    [-48, -96, 'tower', 50], [48, -96, 'skyscraper', 52],
-    [-48, 96, 'park', 0], [48, 96, 'paddock', 0],
+    [16, -34, 'skyscraper', 56],
+    [46, -34, 'tower', 64],
+    [46, 18, 'skyscraper', 48],
+    [16, 22, 'plaza', 0],
+    [44, -6, 'park', 0],
+    [14, -6, 'park', 0],
   ]) {
     pieces.push({
       type: kind,
@@ -487,13 +459,38 @@ function buildOverdriveCityPieces() {
       y: 0,
       z: bz,
       yaw: 0,
-      ...(h ? { width: 14, depth: 14, height: h } : {}),
+      ...(h ? { width: 13, depth: 13, height: h } : {}),
     });
   }
+
+  // West & South-West curved avenue blocks (mid-rise residential/commercial + parks)
+  for (const [bx, bz, kind, h] of [
+    [-26, -24, 'skyscraper', 38],
+    [-52, -18, 'tower', 46],
+    [-28, 18, 'fountain', 0],
+    [-58, 22, 'park', 0],
+    [-92, -18, 'skyscraper', 34],
+    [-96, 18, 'skyscraper', 32],
+    [-92, -72, 'tower', 42],
+    [-48, -72, 'skyscraper', 40],
+    [-46, 82, 'skyscraper', 28],
+    [-92, 78, 'park', 0],
+    [22, 82, 'grandstand', 0],
+  ]) {
+    pieces.push({
+      type: kind,
+      x: bx,
+      y: 0,
+      z: bz,
+      yaw: 0,
+      ...(h ? { width: 13, depth: 13, height: h } : {}),
+    });
+  }
+
   // Boulevard streetlights
-  for (const sz of [-48, 0, 48]) {
-    pieces.push({ type: 'streetlight', x: 18, y: 0, z: sz, yaw: Math.PI });
-    pieces.push({ type: 'streetlight', x: 30, y: 0, z: sz, yaw: 0 });
+  for (const sz of [-32, 0, 32]) {
+    pieces.push({ type: 'streetlight', x: 6.0, y: 0, z: sz, yaw: Math.PI });
+    pieces.push({ type: 'streetlight', x: -6.0, y: 0, z: sz, yaw: 0 });
   }
   return pieces;
 }

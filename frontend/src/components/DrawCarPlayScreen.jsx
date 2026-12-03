@@ -414,7 +414,7 @@ export default function DrawCarPlayScreen({
     const arena = new DrawCarArena3D(hostRef.current);
     arenaRef.current = arena;
     if (!isOnline && stateRef.current.constructs.length === 0) {
-      loadBlueprint(stateRef.current, STARTER_BLUEPRINTS.downtown.pieces);
+      loadBlueprint(stateRef.current, STARTER_BLUEPRINTS.overdrive.pieces);
     }
     const onResize = () => arena.resize();
     window.addEventListener('resize', onResize);
