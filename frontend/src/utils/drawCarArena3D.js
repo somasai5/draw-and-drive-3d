@@ -410,6 +410,7 @@ export class DrawCarArena3D {
     this._setupSparkPool();
     this._setupSkidPool();
     this._setupTrafficPool();
+    this._setupPedestrians();
     this.weather = 'clear';
 
     // Initialize shared GraphicsManager (Quality Tiers, CSM shadows, Dynamic Res Scaling)
@@ -1142,6 +1143,70 @@ export class DrawCarArena3D {
     });
   }
 
+  _setupPedestrians() {
+    const count = 40;
+    const bodyGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.9, 7);
+    const headGeo = new THREE.SphereGeometry(0.19, 8, 8);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 });
+    const headMat = new THREE.MeshStandardMaterial({ color: '#fed7aa', roughness: 0.55 });
+    this.pedBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, count);
+    this.pedHeads = new THREE.InstancedMesh(headGeo, headMat, count);
+    this.pedBodies.frustumCulled = false;
+    this.pedHeads.frustumCulled = false;
+    this.pedBodies.castShadow = true;
+
+    const colors = ['#38bdf8', '#f59e0b', '#10b981', '#ec4899', '#a855f7', '#ef4444', '#f8fafc'];
+    const col = new THREE.Color();
+    this.pedSeeds = [];
+    for (let i = 0; i < count; i++) {
+      col.set(colors[i % colors.length]);
+      this.pedBodies.setColorAt(i, col);
+      this.pedSeeds.push({
+        phase: i * 1.37,
+        speed: 0.45 + (i % 5) * 0.12,
+        radius: 5.5 + (i % 4) * 2.2,
+      });
+    }
+    if (this.pedBodies.instanceColor) this.pedBodies.instanceColor.needsUpdate = true;
+    this.scene.add(this.pedBodies, this.pedHeads);
+  }
+
+  _updatePedestrians(constructs, time) {
+    if (!this.pedBodies || !this.pedHeads || !this.pedSeeds) return;
+    const hubs = constructs.filter((c) =>
+      c.type === 'plaza' || c.type === 'park' || c.type === 'fountain' ||
+      c.type === 'house' || c.type === 'grandstand' || c.type === 'skyscraper'
+    );
+    const fallbackHubs = [
+      { x: 0, y: 0, z: -24 },
+      { x: 126, y: 0, z: -108 },
+      { x: -92, y: 0, z: 128 },
+      { x: 64, y: 0, z: 60 },
+    ];
+    const activeHubs = hubs.length ? hubs : fallbackHubs;
+
+    for (let i = 0; i < this.pedSeeds.length; i++) {
+      const s = this.pedSeeds[i];
+      const hub = activeHubs[i % activeHubs.length];
+      const angle = time * s.speed + s.phase;
+      const px = (hub.x || 0) + Math.cos(angle) * s.radius;
+      const pz = (hub.z || 0) + Math.sin(angle) * s.radius;
+      const py = (hub.y || 0) + getTerrainHeightAt(px, pz) + Math.abs(Math.sin(time * 7 + s.phase)) * 0.08;
+
+      this.dummy.position.set(px, py + 0.55, pz);
+      this.dummy.rotation.set(0, -angle, 0);
+      this.dummy.scale.set(1, 1, 1);
+      this.dummy.updateMatrix();
+      this.pedBodies.setMatrixAt(i, this.dummy.matrix);
+
+      this.dummy.position.set(px, py + 1.18, pz);
+      this.dummy.updateMatrix();
+      this.pedHeads.setMatrixAt(i, this.dummy.matrix);
+    }
+    this.pedBodies.instanceMatrix.needsUpdate = true;
+    this.pedHeads.instanceMatrix.needsUpdate = true;
+  }
+
   _setupSkidPool() {
     const geo = new THREE.PlaneGeometry(0.32, 1.05);
     geo.rotateX(-Math.PI * 0.5);
@@ -1600,6 +1665,7 @@ export class DrawCarArena3D {
     this._syncConstructs(state.constructs || []);
     this._syncCollectibles(state.collectibles || [], state.time || 0);
     this._updateTraffic(state.constructs || [], safeDt);
+    this._updatePedestrians(state.constructs || [], state.time || 0);
     if (this.harborBoats) {
       for (const b of this.harborBoats) {
         const t = state.time * 0.25 + b.phase;
@@ -2028,6 +2094,10 @@ export class DrawCarArena3D {
     if (this.ghostCarMesh) disposeObject3D(this.ghostCarMesh);
     this.debugLines?.geometry?.dispose();
     this.debugLines?.material?.dispose();
+    this.pedBodies?.geometry?.dispose();
+    this.pedBodies?.material?.dispose();
+    this.pedHeads?.geometry?.dispose();
+    this.pedHeads?.material?.dispose();
     this.n8aoPass?.dispose?.();
     this.bloomPass?.dispose?.();
     this.finishPass?.dispose?.();
