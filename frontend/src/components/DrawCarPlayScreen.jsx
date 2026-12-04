@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { decodeTrackCode, encodeTrackCode, safeGetItem } from '../utils/storage';
+import { decodeTrackCode, encodeTrackCode, safeGetItem, safeSetItem } from '../utils/storage';
 import {
   addConstructPiece,
   autoDecorateCity,
@@ -25,8 +25,12 @@ import { detectDefaultQualityTier } from '../graphics/GraphicsManager';
 import { sanitizePieceList } from '../utils/pieceSanitizer';
 import {
   STARTER_BLUEPRINTS,
+  deleteSaveSlot,
+  listSaveSlots,
   loadBlueprintFromStorage,
+  loadSlotFromStorage,
   saveBlueprintToStorage,
+  saveSlotToStorage,
 } from '../utils/drawCarCityPresets';
 import { DrawCarArena3D } from '../utils/drawCarArena3D';
 import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
@@ -178,6 +182,9 @@ export default function DrawCarPlayScreen({
   const [weather, setWeather] = useState('clear');
   const [roadTheme, setRoadTheme] = useState('asphalt');
   const [quality, setQuality] = useState(() => safeGetItem('dc_quality_tier') || detectDefaultQualityTier());
+  const [reduceMotion, setReduceMotion] = useState(() => safeGetItem('dc_reduce_motion') === 'true');
+  const [showTutorial, setShowTutorial] = useState(() => safeGetItem('dc_seen_tutorial') !== '1');
+  const [saveSlots, setSaveSlots] = useState(() => listSaveSlots());
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showCommunity, setShowCommunity] = useState(false);
@@ -495,6 +502,7 @@ export default function DrawCarPlayScreen({
   useEffect(() => {
     if (!hostRef.current) return undefined;
     const arena = new DrawCarArena3D(hostRef.current);
+    arena.setReduceMotion(safeGetItem('dc_reduce_motion') === 'true');
     arenaRef.current = arena;
     if (!isOnline && stateRef.current.constructs.length === 0) {
       loadBlueprint(stateRef.current, STARTER_BLUEPRINTS.overdrive.pieces);
@@ -1446,15 +1454,15 @@ export default function DrawCarPlayScreen({
                           const code = window.prompt('Paste Track Code:');
                           if (!code) return;
                           try {
-                            const parsed = decodeTrackCode(code);
-                            const clean = sanitizePieceList(parsed);
+                            const { name: trackName, pieces } = decodeTrackCode(code);
+                            const clean = sanitizePieceList(pieces);
                             if (clean.length === 0) throw new Error('Empty');
                             loadBlueprint(stateRef.current, clean);
                             rapierRef.current?.syncConstructs(stateRef.current.constructs);
                             sendConstruct('load_blueprint', clean);
                             sounds.playLockIn();
                             setShowSettings(false);
-                            showToast(`Loaded ${clean.length} pieces!`);
+                            showToast(`Loaded "${trackName}" (${clean.length} pieces)!`);
                           } catch {
                             showToast('Invalid track code');
                           }
@@ -1482,6 +1490,80 @@ export default function DrawCarPlayScreen({
                       >
                         ? Keys
                       </button>
+                      <button
+                        type="button"
+                        className="dc-pop-action"
+                        onClick={() => {
+                          const next = !reduceMotion;
+                          setReduceMotion(next);
+                          safeSetItem('dc_reduce_motion', next);
+                          arenaRef.current?.setReduceMotion(next);
+                          sounds.playClick();
+                        }}
+                      >
+                        {reduceMotion ? '🧘 Motion: Reduced' : '🎥 Motion: Full'}
+                      </button>
+                    </div>
+                    <div className="dc-pop-section" style={{ marginTop: 8 }}>
+                      <div className="dc-pop-label">LOCAL SAVE SLOTS</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                        {saveSlots.map((s) => (
+                          <div key={s.slot} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.72rem' }}>
+                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#e2e8f0' }}>
+                              {s.pieceCount > 0 ? `${s.name} (${s.pieceCount})` : s.name}
+                            </span>
+                            <button
+                              type="button"
+                              className="dc-pop-action"
+                              style={{ padding: '3px 7px', fontSize: '0.68rem' }}
+                              onClick={() => {
+                                const label = window.prompt('Name for this save slot:', s.pieceCount > 0 ? s.name : `Track ${s.slot + 1}`);
+                                if (label === null) return;
+                                saveSlotToStorage(s.slot, label, stateRef.current.constructs || []);
+                                setSaveSlots(listSaveSlots());
+                                sounds.playLockIn();
+                                showToast(`Saved to Slot ${s.slot + 1}`);
+                              }}
+                            >
+                              Save
+                            </button>
+                            {s.pieceCount > 0 && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="dc-pop-action"
+                                  style={{ padding: '3px 7px', fontSize: '0.68rem' }}
+                                  onClick={() => {
+                                    const loaded = loadSlotFromStorage(s.slot);
+                                    const clean = sanitizePieceList(loaded?.pieces || []);
+                                    if (clean.length === 0) return;
+                                    loadBlueprint(stateRef.current, clean);
+                                    rapierRef.current?.syncConstructs(stateRef.current.constructs);
+                                    sendConstruct('load_blueprint', clean);
+                                    sounds.playLockIn();
+                                    setShowSettings(false);
+                                    showToast(`Loaded ${loaded.name}`);
+                                  }}
+                                >
+                                  Load
+                                </button>
+                                <button
+                                  type="button"
+                                  className="dc-pop-action"
+                                  style={{ padding: '3px 6px', fontSize: '0.68rem' }}
+                                  title="Delete slot"
+                                  onClick={() => {
+                                    deleteSaveSlot(s.slot);
+                                    setSaveSlots(listSaveSlots());
+                                  }}
+                                >
+                                  ✕
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1502,6 +1584,24 @@ export default function DrawCarPlayScreen({
         </header>
 
         {toast && <div className="dc-toast">{toast}</div>}
+        {showTutorial && !cleanHud && (
+          <div
+            className="dc-toast"
+            style={{ top: 64, background: 'rgba(15, 23, 42, 0.92)', border: '1px solid rgba(56, 189, 248, 0.45)', display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto' }}
+          >
+            <span>Tip: Press <b>B</b> to Build/Drive, <b>Ctrl+Z</b> to Undo, and save your tracks in <b>Settings → Local Save Slots</b>.</span>
+            <button
+              type="button"
+              onClick={() => {
+                setShowTutorial(false);
+                safeSetItem('dc_seen_tutorial', '1');
+              }}
+              style={{ border: 'none', background: 'rgba(56, 189, 248, 0.25)', color: '#e0f2fe', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 700 }}
+            >
+              Got it
+            </button>
+          </div>
+        )}
         {showStats && (
           <div className="dc-perf-badge">
             {perfStats.fps} FPS ({perfStats.frameMs}ms) · {perfStats.drawCalls} draws · {Math.round(perfStats.triangles / 1000)}k tris · {perfStats.geometries}G/{perfStats.textures}T · {Math.round((perfStats.renderScale || 1) * 100)}% · {String(perfStats.tier || quality).toUpperCase()}

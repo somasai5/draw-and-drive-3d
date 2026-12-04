@@ -7,8 +7,11 @@
  * - LocalStorage Save/Load blueprint helpers
  */
 import * as THREE from 'three';
+import { safeGetItem, safeSetItem } from './storage.js';
 
 const STORAGE_KEY = 'drawcar_sandbox_blueprint_v1';
+const SAVE_SLOTS_KEY = 'drawcar_save_slots_v1';
+const MAX_SAVE_SLOTS = 3;
 
 export function createSkyscraperTextures() {
   const w = 512;
@@ -498,8 +501,7 @@ function buildOverdriveCityPieces() {
 export function saveBlueprintToStorage(constructs) {
   try {
     const clean = constructs.map(({ id, vx, vy, vz, hit, ...rest }) => rest);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
-    return true;
+    return safeSetItem(STORAGE_KEY, JSON.stringify({ version: 1, savedAt: Date.now(), pieces: clean }));
   } catch {
     return false;
   }
@@ -507,11 +509,69 @@ export function saveBlueprintToStorage(constructs) {
 
 export function loadBlueprintFromStorage() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = safeGetItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : null;
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.pieces)) return parsed.pieces;
+    return null;
   } catch {
     return null;
   }
+}
+
+function readRawSlots() {
+  try {
+    const raw = safeGetItem(SAVE_SLOTS_KEY);
+    if (!raw) return [null, null, null];
+    const parsed = JSON.parse(raw);
+    const slots = [null, null, null];
+    if (Array.isArray(parsed)) {
+      for (let i = 0; i < MAX_SAVE_SLOTS; i++) {
+        const entry = parsed[i];
+        if (entry && typeof entry === 'object' && Array.isArray(entry.pieces)) {
+          slots[i] = {
+            version: Number(entry.version) || 1,
+            name: String(entry.name || `Slot ${i + 1}`).slice(0, 32),
+            savedAt: Number(entry.savedAt) || 0,
+            pieces: entry.pieces,
+          };
+        }
+      }
+    }
+    return slots;
+  } catch {
+    return [null, null, null];
+  }
+}
+
+export function listSaveSlots() {
+  return readRawSlots().map((entry, idx) => (entry
+    ? { slot: idx, name: entry.name, pieceCount: entry.pieces.length, savedAt: entry.savedAt }
+    : { slot: idx, name: `Empty Slot ${idx + 1}`, pieceCount: 0, savedAt: 0 }));
+}
+
+export function saveSlotToStorage(slotIndex, name, constructs) {
+  if (slotIndex < 0 || slotIndex >= MAX_SAVE_SLOTS) return false;
+  const slots = readRawSlots();
+  const clean = (constructs || []).map(({ id, vx, vy, vz, hit, ...rest }) => rest);
+  slots[slotIndex] = {
+    version: 1,
+    name: String(name || `Track ${slotIndex + 1}`).trim().slice(0, 32) || `Track ${slotIndex + 1}`,
+    savedAt: Date.now(),
+    pieces: clean,
+  };
+  return safeSetItem(SAVE_SLOTS_KEY, JSON.stringify(slots));
+}
+
+export function loadSlotFromStorage(slotIndex) {
+  if (slotIndex < 0 || slotIndex >= MAX_SAVE_SLOTS) return null;
+  return readRawSlots()[slotIndex] || null;
+}
+
+export function deleteSaveSlot(slotIndex) {
+  if (slotIndex < 0 || slotIndex >= MAX_SAVE_SLOTS) return false;
+  const slots = readRawSlots();
+  slots[slotIndex] = null;
+  return safeSetItem(SAVE_SLOTS_KEY, JSON.stringify(slots));
 }
