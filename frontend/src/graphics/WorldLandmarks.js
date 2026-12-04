@@ -54,13 +54,24 @@ export function buildWorldLandmarks() {
   deck.receiveShadow = true;
   bridge.add(deck);
 
-  // Guardrails along main span
+  // Guardrails + dashed centerline along main span
   const railGeo = track(new THREE.BoxGeometry(0.45, 0.9, 144));
   for (const rx of [-6.8, 6.8]) {
     const gr = new THREE.Mesh(railGeo, steelMat);
     gr.position.set(rx, 14.45, 0);
     bridge.add(gr);
   }
+  const bDashGeo = track(new THREE.PlaneGeometry(0.45, 4.5));
+  bDashGeo.rotateX(-Math.PI * 0.5);
+  const bDashInst = new THREE.InstancedMesh(bDashGeo, warmGlowMat, 14);
+  const bDummy = new THREE.Object3D();
+  for (let i = 0; i < 14; i++) {
+    bDummy.position.set(0, 14.03, -65 + i * 10);
+    bDummy.updateMatrix();
+    bDashInst.setMatrixAt(i, bDummy.matrix);
+  }
+  bDashInst.computeBoundingSphere();
+  bridge.add(bDashInst);
 
   // Approach ramps: South (local z +72..+112) & North (local z -112..-72)
   const rampLen = Math.hypot(40, 13.75);
@@ -126,6 +137,15 @@ export function buildWorldLandmarks() {
   islandPlaza.receiveShadow = true;
   skyIsland.add(islandBase, islandPlaza);
   const islTowerMat = track(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.65 }));
+  // Glowing Gateway Arch at bridge exit
+  for (const ax of [-8.5, 8.5]) {
+    const archCol = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 9.5, 1.4)), steelMat);
+    archCol.position.set(ax, 5.0, 42);
+    skyIsland.add(archCol);
+  }
+  const archTop = new THREE.Mesh(track(new THREE.BoxGeometry(18.6, 1.2, 1.6)), warmGlowMat);
+  archTop.position.set(0, 9.8, 42);
+  skyIsland.add(archTop);
   for (const [tx, tz, th] of [
     [-68, -24, 52], [-34, -30, 68], [34, -28, 62], [68, -22, 48], [-64, 24, 38], [64, 24, 42],
   ]) {
@@ -752,6 +772,7 @@ export function buildWorldLandmarks() {
     { x: -40, y: obsY + 2.2, z: 222, label: 'Summit Observatory' },
     { x: -240, y: Math.max(0, getTerrainHeightAt(-240, 140)) + 2.2, z: 132, label: 'Wind Farm Ridge' },
     { x: 0, y: 2.2, z: -88, label: 'Harbor North Bend' },
+    { x: -20, y: 2.5, z: -390, label: 'Skyline Island' },
   ];
   const starGeo = track(new THREE.OctahedronGeometry(1.45, 0));
   const starMat = track(new THREE.MeshStandardMaterial({
