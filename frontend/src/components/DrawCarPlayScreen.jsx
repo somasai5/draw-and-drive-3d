@@ -171,7 +171,8 @@ export default function DrawCarPlayScreen({
   const photoModeRef = useRef(false);
   const photoDragRef = useRef({ active: false, lx: 0, ly: 0 });
   const walkModeRef = useRef(false);
-  const walkerRef = useRef({ x: 0, y: 0, z: 0, vy: 0, yaw: 0, speed: 0, grounded: true });
+  const walkDragRef = useRef({ active: false, lx: 0, ly: 0 });
+  const walkerRef = useRef({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, speed: 0, turnRate: 0, stamina: 100, sprinting: false, grounded: true });
   const buildToolRef = useRef('road');
   const buildHeightRef = useRef(0);
   const yawStepRef = useRef(0);
@@ -413,9 +414,9 @@ export default function DrawCarPlayScreen({
       return;
     }
     if (k === 'c' && !buildModeRef.current) {
-      const m = arenaRef.current?.cycleDriveCam();
+      const m = walkModeRef.current ? arenaRef.current?.cycleWalkCam() : arenaRef.current?.cycleDriveCam();
       sounds.playClick();
-      if (m) showToast(`Camera: ${m.toUpperCase()}`);
+      if (m) showToast(`${walkModeRef.current ? 'Person' : 'Camera'}: ${m.toUpperCase()}`);
       return;
     }
     if (k === 'r') {
@@ -423,6 +424,11 @@ export default function DrawCarPlayScreen({
         showToast('Exit Photo Mode (Esc) to respawn');
       } else if (buildModeRef.current) {
         setYawDeg((d) => (d + (e.shiftKey ? 15 : 90)) % 360);
+      } else if (walkModeRef.current) {
+        const p = stateRef.current.player;
+        Object.assign(walkerRef.current, { x: p.x - Math.cos(p.yaw) * 2.4, y: p.y + 0.5, z: p.z + Math.sin(p.yaw) * 2.4, vx: 0, vy: 0, vz: 0 });
+        sounds.playClick();
+        showToast('Returned beside car');
       } else {
         respawnCar(stateRef.current);
         rapierRef.current?.respawn(stateRef.current.player.x, stateRef.current.player.y + 1.1, stateRef.current.player.z, 0);
@@ -648,14 +654,44 @@ export default function DrawCarPlayScreen({
         const w = walkerRef.current;
         const inp = inputRef.current;
         const turn = (inp.right ? 1 : 0) - (inp.left ? 1 : 0) + (inp.moveX || 0);
-        w.yaw -= turn * 2.8 * rawDt;
-        const move = (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0) - (inp.moveY || 0);
-        const maxSpd = inp.boost ? 12.0 : 6.6;
-        w.speed = Math.min(1, Math.abs(move)) * maxSpd;
+        w.turnRate = -turn * 2.8;
+        w.yaw += w.turnRate * rawDt;
+        const move = Math.max(-1, Math.min(1, (inp.forward ? 1 : 0) - (inp.backward ? 1 : 0) - (inp.moveY || 0)));
+        const wantsSprint = Boolean(inp.handbrake || inp.boost) && Math.abs(move) > 0.1;
+        if (wantsSprint && w.stamina > 2) {
+          w.sprinting = true;
+          w.stamina = Math.max(0, w.stamina - 24 * rawDt);
+        } else {
+          w.sprinting = false;
+          w.stamina = Math.min(100, w.stamina + 18 * rawDt);
+        }
+        const maxSpd = w.sprinting ? 11.8 : 6.4;
         const fwdX = -Math.sin(w.yaw);
         const fwdZ = -Math.cos(w.yaw);
-        w.x += fwdX * Math.max(-1, Math.min(1, move)) * maxSpd * rawDt;
-        w.z += fwdZ * Math.max(-1, Math.min(1, move)) * maxSpd * rawDt;
+        const targetVx = fwdX * move * maxSpd;
+        const targetVz = fwdZ * move * maxSpd;
+        const accel = 1 - Math.exp(-(w.grounded ? 12 : 4) * rawDt);
+        w.vx = (w.vx || 0) + (targetVx - (w.vx || 0)) * accel;
+        w.vz = (w.vz || 0) + (targetVz - (w.vz || 0)) * accel;
+        w.speed = Math.hypot(w.vx, w.vz);
+        w.x += w.vx * rawDt;
+        w.z += w.vz * rawDt;
+
+        // Solid building pushout so person cannot walk through walls
+        for (const c of st.constructs) {
+          if (c.type !== 'skyscraper' && c.type !== 'tower' && c.type !== 'helipad' && c.type !== 'house') continue;
+          const h = c.height || (c.type === 'house' ? 4.5 : c.type === 'helipad' ? 2.5 : 34);
+          if (w.y >= (c.y || 0) + h - 0.5) continue;
+          const hw = (c.width || 10) * 0.5 + 0.45;
+          const hd = (c.depth || 10) * 0.5 + 0.45;
+          const dx = w.x - c.x;
+          const dz = w.z - c.z;
+          if (Math.abs(dx) < hw && Math.abs(dz) < hd) {
+            if (hw - Math.abs(dx) < hd - Math.abs(dz)) w.x = c.x + Math.sign(dx || 1) * hw;
+            else w.z = c.z + Math.sign(dz || 1) * hd;
+          }
+        }
+
         if (inp.jump && w.grounded) {
           w.vy = 8.4;
           w.grounded = false;
@@ -669,6 +705,9 @@ export default function DrawCarPlayScreen({
           w.y = groundY;
           w.vy = 0;
           w.grounded = true;
+        }
+        if (w.sprinting && w.grounded && w.speed > 8 && Math.random() < 0.22) {
+          arena.triggerImpactVfx(w.x, w.y + 0.08, w.z, '#cbd5e1', 1);
         }
         const star = arena.checkWorldStars(w.x, w.y, w.z);
         if (star) {
@@ -827,12 +866,19 @@ export default function DrawCarPlayScreen({
         lastHud = now;
         const p = st.player;
         const gear = Math.min(5, Math.max(1, Math.floor((Math.min(1, p.speed / 34)) * 4.99) + 1));
+        const w = walkerRef.current;
+        const walkState = !w.grounded ? 'AIRBORNE' : w.sprinting && w.speed > 7.2 ? 'SPRINTING' : w.speed > 0.4 ? 'WALKING' : 'STANDING';
+        const nearCar = Math.hypot((w.x || 0) - (p.x || 0), (w.z || 0) - (p.z || 0)) < 6.5;
         const nextHud = {
           speed: Math.round(p.speed * 4.5),
           gear,
           driftTier: driftRef.current.tier,
           comboMult: comboRef.current.mult,
           nitro: Math.round(p.nitro),
+          walkSpeed: Number((w.speed || 0).toFixed(1)),
+          stamina: Math.round(w.stamina ?? 100),
+          walkState,
+          nearCar,
           distance: Math.round(st.distance),
           topSpeed: st.topSpeed,
           stuntScore: st.stuntScore,
@@ -849,6 +895,10 @@ export default function DrawCarPlayScreen({
           nextHud.driftTier !== prevHud.driftTier ||
           nextHud.comboMult !== prevHud.comboMult ||
           nextHud.nitro !== prevHud.nitro ||
+          nextHud.walkSpeed !== prevHud.walkSpeed ||
+          nextHud.stamina !== prevHud.stamina ||
+          nextHud.walkState !== prevHud.walkState ||
+          nextHud.nearCar !== prevHud.nearCar ||
           nextHud.stuntScore !== prevHud.stuntScore ||
           nextHud.oppScore !== prevHud.oppScore ||
           nextHud.lastStuntLabel !== prevHud.lastStuntLabel ||
@@ -1045,6 +1095,11 @@ export default function DrawCarPlayScreen({
       photoDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
       return;
     }
+    if (walkMode && !buildMode && arenaRef.current) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      walkDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
+      return;
+    }
     if (!buildMode || !arenaRef.current) return;
     const tool = buildToolRef.current;
 
@@ -1155,6 +1210,14 @@ export default function DrawCarPlayScreen({
       arenaRef.current.orbitPhotoCamera(-dx * 0.008, dy * 0.006);
       return;
     }
+    if (walkMode && walkDragRef.current.active && arenaRef.current) {
+      const dx = e.clientX - walkDragRef.current.lx;
+      const dy = e.clientY - walkDragRef.current.ly;
+      walkDragRef.current.lx = e.clientX;
+      walkDragRef.current.ly = e.clientY;
+      arenaRef.current.orbitWalkCamera(-dx * 0.007, dy * 0.005);
+      return;
+    }
     if (!buildMode || !arenaRef.current) return;
     if (panDragRef.current.active) {
       const dx = e.clientX - panDragRef.current.lx;
@@ -1220,6 +1283,7 @@ export default function DrawCarPlayScreen({
 
   const onCanvasPointerUp = () => {
     photoDragRef.current.active = false;
+    walkDragRef.current.active = false;
     panDragRef.current.active = false;
     lineBrushRef.current.active = false;
     if (sculptingRef.current) {
@@ -2029,47 +2093,89 @@ export default function DrawCarPlayScreen({
                 <>
                   <canvas ref={minimapRef} width={112} height={112} className="dc-minimap" />
                   <div className="dc-gauge">
-                    <div className="dc-gauge-top">
-                      <div>
-                        <div className="dc-speed-num">{hud.speed}</div>
-                        <div className="dc-speed-lbl">
-                          KM/H · G{hud.gear || 1}
-                          {hud.driftTier > 0 && (
-                            <span style={{
-                              marginLeft: 6,
-                              color: hud.driftTier === 3 ? '#e879f9' : hud.driftTier === 2 ? '#fb923c' : '#38bdf8',
-                              fontWeight: 800,
-                            }}>
-                              DRIFT x{hud.driftTier}
-                            </span>
+                    {walkMode ? (
+                      <>
+                        <div className="dc-gauge-top">
+                          <div>
+                            <div className="dc-speed-num" style={{ fontSize: '1.45rem' }}>{hud.walkSpeed ?? 0}</div>
+                            <div className="dc-speed-lbl">
+                              M/S · <span style={{ color: hud.walkState === 'SPRINTING' ? '#34d399' : '#38bdf8' }}>{hud.walkState || 'STANDING'}</span>
+                            </div>
+                          </div>
+                          {hud.nearCar && (
+                            <button
+                              type="button"
+                              className="dc-drive-cta"
+                              style={{ pointerEvents: 'auto', padding: '4px 10px', fontSize: '0.68rem' }}
+                              onClick={() => {
+                                setWalkMode(false);
+                                sounds.playPop();
+                                showToast('Entered Car');
+                              }}
+                            >
+                              F · Enter Car
+                            </button>
                           )}
                         </div>
-                      </div>
-                      <svg width="46" height="28" viewBox="0 0 56 34">
-                        <path d="M 6 30 A 22 22 0 0 1 50 30" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="5" strokeLinecap="round" />
-                        <path
-                          d="M 6 30 A 22 22 0 0 1 50 30"
-                          fill="none"
-                          stroke="#38bdf8"
-                          strokeWidth="5"
-                          strokeLinecap="round"
-                          strokeDasharray={`${Math.min(1, hud.speed / 160) * 69.1} 69.1`}
-                        />
-                      </svg>
-                    </div>
-                    <div className="dc-nitro-row">
-                      <span>NITRO</span>
-                      <div className="dc-nitro-track">
-                        <div
-                          style={{
-                            width: `${hud.nitro}%`,
-                            height: '100%',
-                            background: 'linear-gradient(90deg, #06b6d4, #38bdf8)',
-                          }}
-                        />
-                      </div>
-                      <span>{hud.nitro}%</span>
-                    </div>
+                        <div className="dc-nitro-row">
+                          <span>STAMINA</span>
+                          <div className="dc-nitro-track">
+                            <div
+                              style={{
+                                width: `${hud.stamina ?? 100}%`,
+                                height: '100%',
+                                background: 'linear-gradient(90deg, #10b981, #34d399)',
+                              }}
+                            />
+                          </div>
+                          <span>{hud.stamina ?? 100}%</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="dc-gauge-top">
+                          <div>
+                            <div className="dc-speed-num">{hud.speed}</div>
+                            <div className="dc-speed-lbl">
+                              KM/H · G{hud.gear || 1}
+                              {hud.driftTier > 0 && (
+                                <span style={{
+                                  marginLeft: 6,
+                                  color: hud.driftTier === 3 ? '#e879f9' : hud.driftTier === 2 ? '#fb923c' : '#38bdf8',
+                                  fontWeight: 800,
+                                }}>
+                                  DRIFT x{hud.driftTier}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <svg width="46" height="28" viewBox="0 0 56 34">
+                            <path d="M 6 30 A 22 22 0 0 1 50 30" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="5" strokeLinecap="round" />
+                            <path
+                              d="M 6 30 A 22 22 0 0 1 50 30"
+                              fill="none"
+                              stroke="#38bdf8"
+                              strokeWidth="5"
+                              strokeLinecap="round"
+                              strokeDasharray={`${Math.min(1, hud.speed / 160) * 69.1} 69.1`}
+                            />
+                          </svg>
+                        </div>
+                        <div className="dc-nitro-row">
+                          <span>NITRO</span>
+                          <div className="dc-nitro-track">
+                            <div
+                              style={{
+                                width: `${hud.nitro}%`,
+                                height: '100%',
+                                background: 'linear-gradient(90deg, #06b6d4, #38bdf8)',
+                              }}
+                            />
+                          </div>
+                          <span>{hud.nitro}%</span>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </>
               )
@@ -2077,8 +2183,17 @@ export default function DrawCarPlayScreen({
               <>
                 {!cleanHud && (
                   <div className="dc-mobile-hud">
-                    <span>{hud.speed} KM/H</span>
-                    <span style={{ color: '#38bdf8' }}>⚡{hud.nitro}%</span>
+                    {walkMode ? (
+                      <>
+                        <span>{hud.walkSpeed ?? 0} m/s</span>
+                        <span style={{ color: '#34d399' }}>🏃{hud.stamina ?? 100}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{hud.speed} KM/H</span>
+                        <span style={{ color: '#38bdf8' }}>⚡{hud.nitro}%</span>
+                      </>
+                    )}
                   </div>
                 )}
                 <div
@@ -2093,43 +2208,61 @@ export default function DrawCarPlayScreen({
 
                 <div className="ff-actions">
                   {walkMode ? (
-                    <button
-                      type="button"
-                      className="ff-btn ff-btn--nitro"
-                      onPointerDown={(e) => {
-                        e.preventDefault();
-                        if (walkerRef.current.grounded) {
-                          walkerRef.current.vy = 8.4;
-                          walkerRef.current.grounded = false;
+                    <>
+                      <button
+                        type="button"
+                        className="ff-btn"
+                        onClick={() => {
+                          setWalkMode(false);
                           sounds.playPop();
-                        }
-                      }}
-                    >
-                      <span>JUMP</span>
-                    </button>
+                          showToast('Entered Car');
+                        }}
+                      >
+                        <span>CAR</span>
+                      </button>
+                      <button type="button" className="ff-btn ff-btn--nitro" {...bindBtn('handbrake')}>
+                        <span>SPRINT</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="ff-btn ff-btn--fire"
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          if (walkerRef.current.grounded) {
+                            walkerRef.current.vy = 8.4;
+                            walkerRef.current.grounded = false;
+                            sounds.playPop();
+                          }
+                        }}
+                      >
+                        <span>JUMP</span>
+                      </button>
+                    </>
                   ) : (
-                    <button type="button" className="ff-btn" {...bindBtn('handbrake')}>
-                      <span>DRIFT</span>
-                    </button>
+                    <>
+                      <button type="button" className="ff-btn" {...bindBtn('handbrake')}>
+                        <span>DRIFT</span>
+                      </button>
+                      <button type="button" className="ff-btn" {...bindBtn('backward')}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <rect x="6" y="6" width="12" height="12" rx="2" />
+                        </svg>
+                        <span>BRAKE</span>
+                      </button>
+                      <button type="button" className="ff-btn ff-btn--nitro" {...bindBtn('boost')}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                          <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
+                        </svg>
+                        <span>NITRO</span>
+                      </button>
+                      <button type="button" className="ff-btn ff-btn--fire" {...bindBtn('forward')}>
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
+                          <path d="M12 19V5M5 12l7-7 7 7" />
+                        </svg>
+                        <span>GAS</span>
+                      </button>
+                    </>
                   )}
-                  <button type="button" className="ff-btn" {...bindBtn('backward')}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <rect x="6" y="6" width="12" height="12" rx="2" />
-                    </svg>
-                    <span>BRAKE</span>
-                  </button>
-                  <button type="button" className="ff-btn ff-btn--nitro" {...bindBtn('boost')}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                      <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
-                    </svg>
-                    <span>NITRO</span>
-                  </button>
-                  <button type="button" className="ff-btn ff-btn--fire" {...bindBtn('forward')}>
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8">
-                      <path d="M12 19V5M5 12l7-7 7 7" />
-                    </svg>
-                    <span>GAS</span>
-                  </button>
                 </div>
               </>
             )}

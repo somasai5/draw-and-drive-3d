@@ -1405,6 +1405,18 @@ export class DrawCarArena3D {
     return this.driveCamMode;
   }
 
+  cycleWalkCam() {
+    const modes = ['follow', 'wide', 'first'];
+    const idx = modes.indexOf(this.walkCamMode || 'follow');
+    this.walkCamMode = modes[(idx + 1) % modes.length];
+    return this.walkCamMode;
+  }
+
+  orbitWalkCamera(dYaw = 0, dPitch = 0) {
+    this.walkCamYaw = (this.walkCamYaw || 0) + dYaw;
+    this.walkCamPitch = Math.max(-0.35, Math.min(0.95, (this.walkCamPitch ?? 0.22) + dPitch));
+  }
+
   screenToFloorPoint(clientX, clientY, elevationY = 0) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -1562,43 +1574,146 @@ export class DrawCarArena3D {
 
   _buildDriverAvatar(accent = '#38bdf8') {
     const grp = new THREE.Group();
-    const suitMat = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.45, metalness: 0.15 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.75 });
-    const helmetMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.2, metalness: 0.3 });
-    const visorMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.08, metalness: 0.9 });
+    const suitMat = new THREE.MeshStandardMaterial({ color: accent, roughness: 0.42, metalness: 0.18 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.55, metalness: 0.25 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.72 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: '#090d16', roughness: 0.6, metalness: 0.2 });
+    const gloveMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.45 });
+    const helmetMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.18, metalness: 0.35 });
+    const visorMat = new THREE.MeshPhysicalMaterial({ color: '#020617', roughness: 0.05, metalness: 0.85, clearcoat: 1.0 });
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.68, 0.3), suitMat);
-    torso.position.y = 1.08;
-    torso.castShadow = true;
-    grp.add(torso);
+    // Soft ground contact shadow under feet
+    const shCanvas = document.createElement('canvas');
+    shCanvas.width = 64;
+    shCanvas.height = 64;
+    const sctx = shCanvas.getContext('2d');
+    const sgrad = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+    sgrad.addColorStop(0, 'rgba(0,0,0,0.45)');
+    sgrad.addColorStop(1, 'rgba(0,0,0,0)');
+    sctx.fillStyle = sgrad;
+    sctx.fillRect(0, 0, 64, 64);
+    const shadowDisc = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.95, 0.95),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shCanvas), transparent: true, depthWrite: false })
+    );
+    shadowDisc.rotation.x = -Math.PI * 0.5;
+    shadowDisc.position.y = 0.025;
+    grp.add(shadowDisc);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), helmetMat);
-    head.position.y = 1.64;
-    head.castShadow = true;
-    grp.add(head);
+    const hips = new THREE.Group();
+    hips.position.y = 0.78;
+    grp.add(hips);
 
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.18), visorMat);
-    visor.position.set(0, 1.65, -0.15);
-    grp.add(visor);
+    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.16, 0.24), darkMat);
+    hips.add(pelvis);
 
-    const legGeo = new THREE.BoxGeometry(0.18, 0.68, 0.2);
-    legGeo.translate(0, -0.34, 0);
-    const leftLeg = new THREE.Mesh(legGeo, darkMat);
-    leftLeg.position.set(-0.14, 0.74, 0);
-    leftLeg.castShadow = true;
-    const rightLeg = new THREE.Mesh(legGeo, darkMat);
-    rightLeg.position.set(0.14, 0.74, 0);
-    rightLeg.castShadow = true;
+    const torso = new THREE.Group();
+    torso.position.y = 0.08;
+    hips.add(torso);
 
-    const armGeo = new THREE.BoxGeometry(0.15, 0.56, 0.16);
-    armGeo.translate(0, -0.26, 0);
-    const leftArm = new THREE.Mesh(armGeo, suitMat);
-    leftArm.position.set(-0.36, 1.36, 0);
-    const rightArm = new THREE.Mesh(armGeo, suitMat);
-    rightArm.position.set(0.36, 1.36, 0);
+    const chest = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.19, 0.54, 10), suitMat);
+    chest.scale.set(1.15, 1, 0.72);
+    chest.position.y = 0.27;
+    chest.castShadow = true;
+    torso.add(chest);
 
-    grp.add(leftLeg, rightLeg, leftArm, rightArm);
-    grp.userData = { leftLeg, rightLeg, leftArm, rightArm };
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.08, 0.26), trimMat);
+    belt.position.y = 0.03;
+    torso.add(belt);
+
+    const chestStripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.44, 0.28), trimMat);
+    chestStripe.position.y = 0.28;
+    torso.add(chestStripe);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 8), darkMat);
+    neck.position.y = 0.58;
+    torso.add(neck);
+
+    const headGrp = new THREE.Group();
+    headGrp.position.y = 0.72;
+    torso.add(headGrp);
+
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 12), helmetMat);
+    helmet.scale.set(0.95, 1.04, 1.08);
+    helmet.castShadow = true;
+    headGrp.add(helmet);
+
+    // Curved wrap-around tinted visor
+    const visor = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.215, 0.215, 0.12, 14, 1, false, Math.PI * 0.68, Math.PI * 0.64),
+      visorMat
+    );
+    visor.position.set(0, 0.02, -0.02);
+    headGrp.add(visor);
+
+    const chinGuard = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.16), trimMat);
+    chinGuard.position.set(0, -0.1, -0.14);
+    headGrp.add(chinGuard);
+
+    // Articulated arms (shoulder -> upperArm -> elbow -> forearm + glove)
+    const makeArm = (side) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * 0.31, 0.48, 0);
+      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 8), trimMat);
+      shoulder.add(pad);
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.28, 8), suitMat);
+      upper.position.y = -0.14;
+      upper.castShadow = true;
+      shoulder.add(upper);
+
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.28;
+      shoulder.add(elbow);
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.052, 0.25, 8), suitMat);
+      forearm.position.y = -0.12;
+      forearm.castShadow = true;
+      const glove = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), gloveMat);
+      glove.position.y = -0.26;
+      elbow.add(forearm, glove);
+      torso.add(shoulder);
+      return { shoulder, elbow };
+    };
+    const leftArmObj = makeArm(-1);
+    const rightArmObj = makeArm(1);
+
+    // Articulated legs (hip -> thigh -> knee -> shin + boot)
+    const makeLeg = (side) => {
+      const hip = new THREE.Group();
+      hip.position.set(side * 0.12, -0.04, 0);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.08, 0.36, 8), darkMat);
+      thigh.position.y = -0.18;
+      thigh.castShadow = true;
+      hip.add(thigh);
+
+      const knee = new THREE.Group();
+      knee.position.y = -0.36;
+      hip.add(knee);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.062, 0.34, 8), darkMat);
+      shin.position.y = -0.17;
+      shin.castShadow = true;
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.24), bootMat);
+      boot.position.set(0, -0.35, -0.04);
+      boot.castShadow = true;
+      knee.add(shin, boot);
+      hips.add(hip);
+      return { hip, knee };
+    };
+    const leftLegObj = makeLeg(-1);
+    const rightLegObj = makeLeg(1);
+
+    grp.userData = {
+      hips,
+      torso,
+      headGrp,
+      leftLeg: leftLegObj.hip,
+      leftShin: leftLegObj.knee,
+      rightLeg: rightLegObj.hip,
+      rightShin: rightLegObj.knee,
+      leftArm: leftArmObj.shoulder,
+      leftForearm: leftArmObj.elbow,
+      rightArm: rightArmObj.shoulder,
+      rightForearm: rightArmObj.elbow,
+    };
     return grp;
   }
 
@@ -1977,16 +2092,65 @@ export class DrawCarArena3D {
         this.gfx?.setupObject(this.driverMesh);
         this.scene.add(this.driverMesh);
       }
-      this.driverMesh.visible = true;
+      const isFirstPerson = this.walkCamMode === 'first';
+      this.driverMesh.visible = !isFirstPerson;
       this.driverMesh.position.set(walker.x, walker.y, walker.z);
       this.driverMesh.rotation.set(0, walker.yaw, 0);
-      const swing = walker.speed > 0.25 ? Math.sin(state.time * (walker.speed > 7 ? 14 : 9)) * Math.min(0.65, walker.speed * 0.08) : 0;
       const u = this.driverMesh.userData;
-      if (u.leftLeg) {
-        u.leftLeg.rotation.x = swing;
-        u.rightLeg.rotation.x = -swing;
-        u.leftArm.rotation.x = -swing * 0.85;
-        u.rightArm.rotation.x = swing * 0.85;
+      const isMoving = walker.speed > 0.35;
+      const isSprinting = walker.sprinting && walker.speed > 7.2;
+      const freq = isSprinting ? 13.5 : 8.5;
+      const phase = state.time * freq;
+      const amp = isMoving ? Math.min(0.75, walker.speed * 0.072) : 0;
+      const swing = isMoving ? Math.sin(phase) * amp : 0;
+
+      if (u.hips) {
+        if (!walker.grounded) {
+          // Airborne jump tuck pose
+          u.hips.position.y = 0.78;
+          u.torso.rotation.x = -0.14;
+          u.leftLeg.rotation.x = -0.48;
+          u.leftShin.rotation.x = 0.85;
+          u.rightLeg.rotation.x = 0.22;
+          u.rightShin.rotation.x = 0.45;
+          u.leftArm.rotation.x = -0.55;
+          u.leftArm.rotation.z = -0.28;
+          u.leftForearm.rotation.x = -0.4;
+          u.rightArm.rotation.x = 0.35;
+          u.rightArm.rotation.z = 0.28;
+          u.rightForearm.rotation.x = -0.4;
+        } else if (isMoving) {
+          // Realistic walk / sprint cycle with knee & elbow flexion + hip bob + lean
+          u.hips.position.y = 0.78 + Math.abs(Math.sin(phase)) * (isSprinting ? 0.06 : 0.032);
+          u.hips.rotation.z = Math.max(-0.16, Math.min(0.16, (walker.turnRate || 0) * 0.05));
+          u.torso.rotation.x = isSprinting ? -0.22 : -0.07;
+          u.leftLeg.rotation.x = swing;
+          u.rightLeg.rotation.x = -swing;
+          u.leftShin.rotation.x = Math.max(0.06, -Math.sin(phase) * (isSprinting ? 0.95 : 0.55));
+          u.rightShin.rotation.x = Math.max(0.06, Math.sin(phase) * (isSprinting ? 0.95 : 0.55));
+          u.leftArm.rotation.x = -swing * 0.88;
+          u.rightArm.rotation.x = swing * 0.88;
+          u.leftArm.rotation.z = -0.06;
+          u.rightArm.rotation.z = 0.06;
+          u.leftForearm.rotation.x = isSprinting ? -0.95 : -0.35 - Math.max(0, Math.sin(phase)) * 0.35;
+          u.rightForearm.rotation.x = isSprinting ? -0.95 : -0.35 - Math.max(0, -Math.sin(phase)) * 0.35;
+        } else {
+          // Relaxed idle breathing
+          const breath = Math.sin(state.time * 2.2);
+          u.hips.position.y = 0.78 + breath * 0.008;
+          u.hips.rotation.z = 0;
+          u.torso.rotation.x = breath * 0.02;
+          u.leftLeg.rotation.x = 0;
+          u.rightLeg.rotation.x = 0;
+          u.leftShin.rotation.x = 0.04;
+          u.rightShin.rotation.x = 0.04;
+          u.leftArm.rotation.x = breath * 0.03;
+          u.rightArm.rotation.x = -breath * 0.03;
+          u.leftArm.rotation.z = -0.08;
+          u.rightArm.rotation.z = 0.08;
+          u.leftForearm.rotation.x = -0.18;
+          u.rightForearm.rotation.x = -0.18;
+        }
       }
     } else if (this.driverMesh) {
       this.driverMesh.visible = false;
@@ -2021,17 +2185,39 @@ export class DrawCarArena3D {
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
     } else if (walkMode && walker) {
-      const fwdX = -Math.sin(walker.yaw);
-      const fwdZ = -Math.cos(walker.yaw);
-      const posAlpha = 1 - Math.exp(-10 * safeDt);
-      const lookAlpha = 1 - Math.exp(-14 * safeDt);
-      this._tmpTargetPos.set(walker.x - fwdX * 5.2, walker.y + 2.55, walker.z - fwdZ * 5.2);
-      this._tmpTargetLook.set(walker.x + fwdX * 3.5, walker.y + 1.45, walker.z + fwdZ * 3.5);
-      this.camPos.lerp(this._tmpTargetPos, posAlpha);
-      this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 1.4);
-      this.camLook.lerp(this._tmpTargetLook, lookAlpha);
-      if (Math.abs(this.camera.fov - 60) > 0.2) {
-        this.camera.fov += (60 - this.camera.fov) * (1 - Math.exp(-8 * safeDt));
+      const camYaw = walker.yaw + (this.walkCamYaw || 0);
+      const fwdX = -Math.sin(camYaw);
+      const fwdZ = -Math.cos(camYaw);
+      const rightX = Math.cos(camYaw);
+      const rightZ = -Math.sin(camYaw);
+      const mode = this.walkCamMode || 'follow';
+      if (mode === 'first') {
+        const eyeY = walker.y + 1.62;
+        this._tmpTargetPos.set(walker.x + fwdX * 0.15, eyeY, walker.z + fwdZ * 0.15);
+        this._tmpTargetLook.set(walker.x + fwdX * 8, eyeY - (this.walkCamPitch ?? 0.05) * 4, walker.z + fwdZ * 8);
+        this.camPos.lerp(this._tmpTargetPos, 1 - Math.exp(-20 * safeDt));
+        this.camLook.lerp(this._tmpTargetLook, 1 - Math.exp(-20 * safeDt));
+      } else {
+        const dist = mode === 'wide' ? 6.4 : 4.2;
+        const pitch = this.walkCamPitch ?? 0.22;
+        const height = 1.65 + Math.sin(pitch) * dist * 0.72;
+        const horizDist = Math.cos(pitch) * dist;
+        const shoulderOff = mode === 'follow' ? 0.55 : 0;
+        const posAlpha = 1 - Math.exp(-12 * safeDt);
+        const lookAlpha = 1 - Math.exp(-16 * safeDt);
+        this._tmpTargetPos.set(
+          walker.x - fwdX * horizDist + rightX * shoulderOff,
+          walker.y + height,
+          walker.z - fwdZ * horizDist + rightZ * shoulderOff
+        );
+        this._tmpTargetLook.set(walker.x + fwdX * 3.0 + rightX * shoulderOff * 0.5, walker.y + 1.38, walker.z + fwdZ * 3.0 + rightZ * shoulderOff * 0.5);
+        this.camPos.lerp(this._tmpTargetPos, posAlpha);
+        this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 0.9);
+        this.camLook.lerp(this._tmpTargetLook, lookAlpha);
+      }
+      const targetWalkFov = walker.sprinting && walker.speed > 7.2 ? 66 : 60;
+      if (Math.abs(this.camera.fov - targetWalkFov) > 0.2) {
+        this.camera.fov += (targetWalkFov - this.camera.fov) * (1 - Math.exp(-8 * safeDt));
         this.camera.updateProjectionMatrix();
       }
       this.camera.position.copy(this.camPos);
