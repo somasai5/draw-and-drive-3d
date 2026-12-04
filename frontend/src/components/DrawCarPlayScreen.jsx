@@ -345,28 +345,28 @@ export default function DrawCarPlayScreen({
     if (ferrisRideRef.current) {
       ferrisRideRef.current = false;
       setFerrisRide(false);
-      if (walkModeRef.current) {
-        Object.assign(walkerRef.current, { x: 126, y: 0, z: -96, vx: 0, vy: 0, vz: 0, grounded: true });
-      }
+      Object.assign(walkerRef.current, { x: 126, y: 1.65, z: -102, vx: 0, vy: 0, vz: 0, grounded: true });
+      setWalkMode(true);
       sounds.playPop();
-      showToast('Exited Giant Wheel');
+      showToast('Stepped onto Ferris Pier');
       return;
     }
     const refPos = walkModeRef.current ? walkerRef.current : stateRef.current.player;
     const dist = Math.hypot((refPos.x || 0) - 126, (refPos.z || 0) - (-108));
     if (dist > 26) {
-      showToast('Drive or walk to Ferris Pier to board!');
+      showToast('Walk or drive to Ferris Pier to board!');
       return;
     }
     ferrisCabinRef.current = arenaRef.current?.getFerrisLowestCabinIndex?.() ?? 0;
     ferrisRideRef.current = true;
     setFerrisRide(true);
+    setWalkMode(true);
     setBuildMode(false);
     setPhotoMode(false);
     sounds.stopCarAudio();
     sounds.playLockIn();
     triggerHaptic(18);
-    showToast('🎡 Riding Giant Wheel · Drag to look 360° · C View · G Exit');
+    showToast('🎡 Inside Giant Wheel · Drag 360° · C Panorama · G Exit');
   }, []);
 
   const onExtraKey = useCallback((e, k) => {
@@ -2302,7 +2302,7 @@ export default function DrawCarPlayScreen({
                 className="dc-ferris-prompt"
                 onClick={toggleFerrisRide}
               >
-                🎡 Board Giant Wheel (G)
+                {walkMode ? '🎡 Step Into Giant Wheel (G)' : '🎡 Board Giant Wheel (G)'}
               </button>
             )}
             {isLaptop ? (
@@ -2426,6 +2426,15 @@ export default function DrawCarPlayScreen({
                 <div className="ff-actions">
                   {walkMode ? (
                     <>
+                      {hud.nearFerris && (
+                        <button
+                          type="button"
+                          className="ff-btn ff-btn--nitro"
+                          onClick={toggleFerrisRide}
+                        >
+                          <span>🎡 WHEEL</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ff-btn"

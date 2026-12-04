@@ -2171,7 +2171,33 @@ export class DrawCarArena3D {
       this.buildGrid.position.set(Math.round(focusX / 4) * 4, 0.04, Math.round(focusZ / 4) * 4);
     }
 
-    if (walkMode && walker) {
+    if (ferrisRide && this.worldLandmarks?.getFerrisCabinWorldPos) {
+      this.worldLandmarks.getFerrisCabinWorldPos(ferrisCabinIdx, this._ferrisPos);
+      if (!this.driverMesh) {
+        const paint = CAR_PAINTS.find((cp) => cp.id === p.paintId) || CAR_PAINTS[0];
+        this.driverMesh = this._buildDriverAvatar(paint.accent);
+        this.gfx?.setupObject(this.driverMesh);
+        this.scene.add(this.driverMesh);
+      }
+      this.driverMesh.visible = this.ferrisCamMode === 'orbit';
+      this.driverMesh.position.set(this._ferrisPos.x, this._ferrisPos.y - 1.28, this._ferrisPos.z);
+      this.driverMesh.rotation.set(0, this.ferrisCamYaw || 0, 0);
+      const u = this.driverMesh.userData;
+      if (u.hips) {
+        const breath = Math.sin(state.time * 2.0);
+        u.hips.position.y = 0.78 + breath * 0.008;
+        u.hips.rotation.z = 0;
+        u.torso.rotation.x = breath * 0.02;
+        u.leftLeg.rotation.x = 0;
+        u.rightLeg.rotation.x = 0;
+        u.leftShin.rotation.x = 0.04;
+        u.rightShin.rotation.x = 0.04;
+        u.leftArm.rotation.x = breath * 0.03;
+        u.rightArm.rotation.x = -breath * 0.03;
+        u.leftForearm.rotation.x = -0.18;
+        u.rightForearm.rotation.x = -0.18;
+      }
+    } else if (walkMode && walker) {
       if (!this.driverMesh) {
         const paint = CAR_PAINTS.find((cp) => cp.id === p.paintId) || CAR_PAINTS[0];
         this.driverMesh = this._buildDriverAvatar(paint.accent);
