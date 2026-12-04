@@ -35,7 +35,14 @@ import { DrawCarArena3D } from '../utils/drawCarArena3D';
 import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
 import { getTerrainHeightAt } from '../utils/terrain';
 import { sounds } from '../utils/audio';
-import { useGameKeyboard, useInputMode } from '../utils/useInputMode';
+import {
+  formatKeyLabel,
+  getKeybinds,
+  resetKeybinds,
+  setKeybinds,
+  useGameKeyboard,
+  useInputMode,
+} from '../utils/useInputMode';
 import './DrawCarPlayScreen.css';
 
 const TOOL_TABS = {
@@ -170,6 +177,8 @@ export default function DrawCarPlayScreen({
   const [buildHeight, setBuildHeight] = useState(0);
   const [yawDeg, setYawDeg] = useState(0);
   const [snapGrid, setSnapGrid] = useState(true);
+  const [gridSize, setGridSize] = useState(4);
+  const gridSizeRef = useRef(4);
   const [allowStack, setAllowStack] = useState(false);
   const [mirrorX, setMirrorX] = useState(false);
   const mirrorXRef = useRef(false);
@@ -183,6 +192,9 @@ export default function DrawCarPlayScreen({
   const [roadTheme, setRoadTheme] = useState('asphalt');
   const [quality, setQuality] = useState(() => safeGetItem('dc_quality_tier') || detectDefaultQualityTier());
   const [reduceMotion, setReduceMotion] = useState(() => safeGetItem('dc_reduce_motion') === 'true');
+  const [colorblindMode, setColorblindMode] = useState(() => safeGetItem('dc_colorblind_mode') === 'true');
+  const [keybinds, setKeybindsState] = useState(() => getKeybinds());
+  const [rebindingAction, setRebindingAction] = useState(null);
   const [showTutorial, setShowTutorial] = useState(() => safeGetItem('dc_seen_tutorial') !== '1');
   const [saveSlots, setSaveSlots] = useState(() => listSaveSlots());
   const [showStats, setShowStats] = useState(false);
@@ -445,7 +457,26 @@ export default function DrawCarPlayScreen({
     };
   }, []);
 
-  useGameKeyboard(inputRef, { spaceField: 'boost', shiftField: 'boost', onExtraKey });
+  useEffect(() => { gridSizeRef.current = gridSize; }, [gridSize]);
+
+  useEffect(() => {
+    if (!rebindingAction) return undefined;
+    const onKeyDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        setRebindingAction(null);
+        return;
+      }
+      const nextKey = e.key.toLowerCase();
+      setKeybindsState((prev) => setKeybinds({ ...prev, [rebindingAction]: nextKey }));
+      setRebindingAction(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [rebindingAction]);
+
+  useGameKeyboard(inputRef, { spaceField: 'boost', shiftField: 'boost', keybinds, onExtraKey });
 
   useEffect(() => {
     if (!isOnline || !packetListenerRef) return undefined;
@@ -503,6 +534,7 @@ export default function DrawCarPlayScreen({
     if (!hostRef.current) return undefined;
     const arena = new DrawCarArena3D(hostRef.current);
     arena.setReduceMotion(safeGetItem('dc_reduce_motion') === 'true');
+    arena.setColorblindMode(safeGetItem('dc_colorblind_mode') === 'true');
     arenaRef.current = arena;
     if (!isOnline && stateRef.current.constructs.length === 0) {
       loadBlueprint(stateRef.current, STARTER_BLUEPRINTS.overdrive.pieces);
@@ -858,8 +890,9 @@ export default function DrawCarPlayScreen({
   }, [buildMode, carProfile]);
 
   const makePieceAt = (tool, x, z) => {
-    const sx = snapRef.current ? snapCoord(x, 4) : x;
-    const sz = snapRef.current ? snapCoord(z, 4) : z;
+    const step = gridSizeRef.current || 4;
+    const sx = snapRef.current ? snapCoord(x, step) : x;
+    const sz = snapRef.current ? snapCoord(z, step) : z;
     const stackY = allowStackRef.current ? getStackHeightAt(stateRef.current.constructs, sx, sz) : 0;
     const elevY = stackY + buildHeightRef.current;
     const yaw = yawStepRef.current;
@@ -1305,6 +1338,8 @@ export default function DrawCarPlayScreen({
                     setUnderglow={setUnderglow}
                     reduceMotion={reduceMotion}
                     setReduceMotion={setReduceMotion}
+                    colorblindMode={colorblindMode}
+                    setColorblindMode={setColorblindMode}
                     saveSlots={saveSlots}
                     setSaveSlots={setSaveSlots}
                     arenaRef={arenaRef}
@@ -1462,6 +1497,17 @@ export default function DrawCarPlayScreen({
                   onClick={() => { sounds.playClick(); setSnapGrid((s) => !s); }}
                 >
                   Snap
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  title="Cycle grid snap size (2m / 4m / 8m)"
+                  onClick={() => {
+                    sounds.playClick();
+                    setGridSize((g) => (g === 2 ? 4 : g === 4 ? 8 : 2));
+                  }}
+                >
+                  {gridSize}m
                 </button>
                 <button
                   type="button"
@@ -1919,6 +1965,41 @@ export default function DrawCarPlayScreen({
                   Wheel / Alt+Wheel — Zoom / Height<br />
                   R / Shift+R — Rotate 90° / 15°<br />
                   1 / 2 / 3 / Home — Top / Iso / Street / Frame
+                </div>
+              </div>
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.12)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <strong style={{ color: '#bae6fd', fontSize: '0.84rem' }}>⌨️ Rebind Driving Keys (click a key, then press new key)</strong>
+                  <button
+                    type="button"
+                    className="dc-tab-btn"
+                    onClick={() => setKeybindsState(resetKeybinds())}
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                  {[
+                    { id: 'forward', label: 'Forward' },
+                    { id: 'backward', label: 'Reverse' },
+                    { id: 'left', label: 'Steer Left' },
+                    { id: 'right', label: 'Steer Right' },
+                    { id: 'boost', label: 'Nitro Boost' },
+                    { id: 'handbrake', label: 'Handbrake' },
+                  ].map((act) => (
+                    <button
+                      key={act.id}
+                      type="button"
+                      className="dc-pop-action"
+                      style={{ justifyContent: 'space-between', padding: '5px 8px', fontSize: '0.74rem' }}
+                      onClick={() => setRebindingAction(act.id)}
+                    >
+                      <span>{act.label}</span>
+                      <strong style={{ color: rebindingAction === act.id ? '#fde047' : '#38bdf8' }}>
+                        {rebindingAction === act.id ? 'Press key…' : formatKeyLabel(keybinds[act.id])}
+                      </strong>
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

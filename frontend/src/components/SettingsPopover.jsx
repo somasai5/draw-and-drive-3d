@@ -29,6 +29,8 @@ export default function SettingsPopover({
   setUnderglow,
   reduceMotion,
   setReduceMotion,
+  colorblindMode,
+  setColorblindMode,
   saveSlots,
   setSaveSlots,
   arenaRef,
@@ -290,6 +292,19 @@ export default function SettingsPopover({
           }}
         >
           {reduceMotion ? '🧘 Motion: Reduced' : '🎥 Motion: Full'}
+        </button>
+        <button
+          type="button"
+          className="dc-pop-action"
+          onClick={() => {
+            const next = !colorblindMode;
+            setColorblindMode(next);
+            safeSetItem('dc_colorblind_mode', next);
+            arenaRef.current?.setColorblindMode(next);
+            sounds.playClick();
+          }}
+        >
+          {colorblindMode ? '👁 Colors: Safe' : '👁 Colors: Std'}
         </button>
       </div>
 

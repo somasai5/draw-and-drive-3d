@@ -55,6 +55,7 @@ export class DrawCarArena3D {
 
     this.camera = new THREE.PerspectiveCamera(58, this.width / this.height, 0.1, 1400);
     this.reduceMotion = false;
+    this.colorblindMode = false;
     this.camPos = new THREE.Vector3(0, 7, 14);
     this.camLook = new THREE.Vector3(0, 1, 0);
     this._tmpTargetPos = new THREE.Vector3();
@@ -891,6 +892,10 @@ export class DrawCarArena3D {
     }
   }
 
+  setColorblindMode(enabled) {
+    this.colorblindMode = Boolean(enabled);
+  }
+
   setReduceMotion(enabled) {
     this.reduceMotion = Boolean(enabled);
     if (this.reduceMotion) {
@@ -1326,7 +1331,9 @@ export class DrawCarArena3D {
       this.ghostGuide = null;
     }
     if (!piece) return;
-    this.ghostMat.color.set(isValid ? '#22c55e' : '#ef4444');
+    const validCol = this.colorblindMode ? '#38bdf8' : '#22c55e';
+    const invalidCol = this.colorblindMode ? '#f97316' : '#ef4444';
+    this.ghostMat.color.set(isValid ? validCol : invalidCol);
     const ghostMats = {
       asphalt: this.ghostMat,
       steel: this.ghostMat,
@@ -1352,10 +1359,10 @@ export class DrawCarArena3D {
         new THREE.Vector3(piece.x, 0.05, piece.z),
         new THREE.Vector3(piece.x, py, piece.z),
       ]);
-      guideGrp.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: isValid ? '#22c55e' : '#ef4444' })));
+      guideGrp.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: isValid ? validCol : invalidCol })));
       const ringGeo = new THREE.RingGeometry(1.1, 1.35, 24);
       ringGeo.rotateX(-Math.PI * 0.5);
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: isValid ? '#22c55e' : '#ef4444', side: THREE.DoubleSide }));
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: isValid ? validCol : invalidCol, side: THREE.DoubleSide }));
       ring.position.set(piece.x, 0.06, piece.z);
       guideGrp.add(ring);
       this.ghostGuide = guideGrp;
