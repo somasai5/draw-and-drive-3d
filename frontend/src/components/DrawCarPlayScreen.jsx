@@ -1342,6 +1342,7 @@ export default function DrawCarPlayScreen({
                   {!buildMode && (
                     <button
                       type="button"
+                      aria-label={walkMode ? 'Enter car' : 'Exit car and walk'}
                       className={`dc-nav-btn dc-nav-btn--icon ${walkMode ? 'dc-nav-btn--active' : ''}`}
                       title="Walk / Enter Car (F)"
                       onClick={() => {
@@ -1371,12 +1372,21 @@ export default function DrawCarPlayScreen({
                         }
                       }}
                     >
-                      {walkMode ? '🏎️' : '🚶'}
+                      {walkMode ? (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M5 17h14v-5l-2-5H7L5 12v5z" /><circle cx="7.5" cy="17" r="1.5" /><circle cx="16.5" cy="17" r="1.5" />
+                        </svg>
+                      ) : (
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <circle cx="12" cy="5" r="2" /><path d="M9 20l2-6 3 2v4" /><path d="M10 10l4 1 3 3" />
+                        </svg>
+                      )}
                     </button>
                   )}
                   {!buildMode && (
                     <button
                       type="button"
+                      aria-label="Cycle camera angle"
                       className="dc-nav-btn dc-nav-btn--icon"
                       title="Camera angle (C)"
                       onClick={() => {
@@ -1385,7 +1395,9 @@ export default function DrawCarPlayScreen({
                         if (m) showToast(`Camera: ${m.toUpperCase()}`);
                       }}
                     >
-                      🎥
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                      </svg>
                     </button>
                   )}
                   <button
@@ -1414,11 +1426,14 @@ export default function DrawCarPlayScreen({
                   </button>
                   <button
                     type="button"
+                    aria-label="Hide HUD for clean view"
                     className="dc-nav-btn dc-nav-btn--icon"
                     title="Clean view (H)"
                     onClick={() => { sounds.playClick(); setCleanHud(true); setShowSettings(false); }}
                   >
-                    👁
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" /><circle cx="12" cy="12" r="3" />
+                    </svg>
                   </button>
                 </div>
 

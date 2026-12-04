@@ -252,12 +252,36 @@
 
 .dc-toast {
   top: 64px;
+  animation: dcToastIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dc-stunt-banner {
   top: 100px;
   border-color: rgba(251, 191, 36, 0.45);
   color: #fde68a;
+  animation: dcStuntPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes dcToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes dcStuntPop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
 }
 
 .dc-perf-badge {
