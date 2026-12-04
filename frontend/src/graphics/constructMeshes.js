@@ -4,6 +4,10 @@ export function disposeObject3D(obj) {
   if (!obj) return;
   obj.traverse((child) => {
     if (child.geometry) child.geometry.dispose();
+    if (child.material && !child.userData?.sharedMaterial) {
+      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+      else child.material.dispose();
+    }
   });
 }
 
@@ -238,11 +242,20 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
         grp.add(rail);
       }
     }
-    // Base anchor pedestals
+    // Base anchor pedestals + exterior steel support struts
     for (const sx of [-3.2, 3.2]) {
       const ped = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.7, 3.6), mats.concrete);
       ped.position.set(sx, 0.35, 0);
       grp.add(ped);
+      for (const ang of [Math.PI * 0.35, Math.PI * 0.65, Math.PI * 1.35, Math.PI * 1.65]) {
+        const py = rad * (1 - Math.cos(ang));
+        const pz = Math.sin(ang) * rad;
+        const strutLen = Math.hypot(py, 0.4);
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, strutLen, 6), mats.steel);
+        strut.position.set(sx, py * 0.5, pz);
+        strut.castShadow = true;
+        grp.add(strut);
+      }
     }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
@@ -352,6 +365,17 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
     const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.25, 0.25), mats.cyanStrip);
     trim.position.set(0, h + 0.15, d * 0.15);
     grp.add(trim);
+    // Upper deck perimeter safety parapet
+    for (const [px, pz, pw, pd] of [
+      [0, -d * 0.5 + 0.25, w, 0.35],
+      [-w * 0.5 + 0.25, -d * 0.175, 0.35, d * 0.65],
+      [w * 0.5 - 0.25, -d * 0.175, 0.35, d * 0.65],
+    ]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(pw, 0.85, pd), mats.steel);
+      wall.position.set(px, h + 0.42, pz);
+      wall.castShadow = true;
+      grp.add(wall);
+    }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'evstation') {
@@ -393,9 +417,20 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
     roof.rotation.y = Math.PI * 0.25;
     roof.castShadow = true;
     grp.add(roof);
-    const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 1.4, d + 0.12), mats.warmLamp);
-    win.position.y = 2.4;
-    grp.add(win);
+    const chimney = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 1.1), mats.steel);
+    chimney.position.set(w * 0.22, 6.2, -d * 0.18);
+    chimney.castShadow = true;
+    grp.add(chimney);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1.4, 2.4, 0.2), mats.bark);
+    door.position.set(0, 1.2, d * 0.5 + 0.05);
+    grp.add(door);
+    for (const side of [-1, 1]) {
+      const winF = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.2, 0.16), mats.warmLamp);
+      winF.position.set(side * w * 0.28, 2.7, d * 0.5 + 0.04);
+      const winB = winF.clone();
+      winB.position.z = -d * 0.5 - 0.04;
+      grp.add(winF, winB);
+    }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'billboard') {
@@ -757,12 +792,14 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
     grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'cone') {
     for (const [cx, cz] of [[-0.55, 0], [0.55, 0], [0, 0.7]]) {
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.55), mats.amber);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.08, 0.58), mats.asphalt);
       base.position.set(cx, 0.04, cz);
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.78, 8), mats.amber);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.78, 10), mats.amber);
       cone.position.set(cx, 0.43, cz);
       cone.castShadow = true;
-      grp.add(base, cone);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.145, 0.18, 10), mats.whiteStrip || mats.concrete);
+      collar.position.set(cx, 0.52, cz);
+      grp.add(base, cone, collar);
     }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
@@ -770,12 +807,16 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
     const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.05, 10), mats.amber);
     body.position.y = 0.52;
     body.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), mats.steel);
+    const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.1, 10), mats.steel);
+    flange.position.y = 0.08;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 10, 8), mats.steel);
     cap.position.y = 1.08;
-    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.72, 6), mats.steel);
+    const topNut = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.12, 6), mats.steel);
+    topNut.position.y = 1.32;
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.76, 8), mats.steel);
     nozzle.rotation.z = Math.PI * 0.5;
     nozzle.position.y = 0.72;
-    grp.add(body, cap, nozzle);
+    grp.add(body, flange, cap, topNut, nozzle);
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'glassgate') {

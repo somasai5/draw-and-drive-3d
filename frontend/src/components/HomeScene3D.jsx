@@ -28,6 +28,8 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.18;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -41,6 +43,13 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = buildDrawStudioEnv();
     const envRT = pmrem.fromScene(envScene, 0.04);
+    envScene.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
     scene.environment = envRT.texture;
     pmrem.dispose();
 
@@ -48,6 +57,10 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
     const hemi = new THREE.HemisphereLight('#7dd3fc', '#0b1120', 0.75);
     const keyLight = new THREE.DirectionalLight('#f8fafc', 2.2);
     keyLight.position.set(6, 9, 5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.0004;
+    keyLight.shadow.normalBias = 0.03;
     const rimLight = new THREE.DirectionalLight('#38bdf8', 2.4);
     rimLight.position.set(-7, 4, -6);
     const amberLight = new THREE.PointLight('#f59e0b', 1.6, 18);
@@ -63,10 +76,11 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
       metalness: 0.75,
     });
     const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.receiveShadow = true;
     scene.add(floor);
 
     const grid = new THREE.GridHelper(64, 32, '#0ea5e9', '#13213d');
-    grid.position.y = 0.01;
+    grid.position.y = 0.025;
     if (Array.isArray(grid.material)) {
       grid.material.forEach((m) => { m.transparent = true; m.opacity = 0.36; });
     } else {
@@ -81,6 +95,7 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
     const plinthMat = new THREE.MeshStandardMaterial({ color: '#0b1224', roughness: 0.35, metalness: 0.8 });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
     plinth.position.y = 0.11;
+    plinth.receiveShadow = true;
     stageGrp.add(plinth);
 
     const ringGeo = new THREE.TorusGeometry(2.72, 0.045, 10, 64);

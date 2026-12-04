@@ -431,8 +431,9 @@ export class DrawCarArena3D {
     if (this.vegetation?.group) this.gfx.setupObject(this.vegetation.group);
     if (this.worldLandmarks?.group) this.gfx.setupObject(this.worldLandmarks.group);
     if (this.trafficCars) this.trafficCars.forEach((t) => this.gfx.setupObject(t.mesh));
+    this.tmpColor2 = new THREE.Color();
+    this._tmpSunDir = new THREE.Vector3();
     this.setTimeOfDay('noon');
-    this._setupCloudsAndNightSky();
   }
 
   _setupCloudsAndNightSky() {
@@ -662,20 +663,20 @@ export class DrawCarArena3D {
     this.harborQuay.receiveShadow = true;
     this.scene.add(this.harborQuay);
 
-    // Right-side pier water + quay cleanly east of the Cargo Port (x > 136)
+    // Right-side pier water + quay cleanly east of Cargo Port (x > 136, z >= -120, non-overlapping)
     this.harborWaterRight = new THREE.Mesh(
-      new THREE.PlaneGeometry(320, 900),
+      new THREE.PlaneGeometry(320, 570),
       this.harborWater.material
     );
     this.harborWaterRight.rotation.x = -Math.PI * 0.5;
-    this.harborWaterRight.position.set(298, 0.03, 0);
+    this.harborWaterRight.position.set(298, 0.03, 165);
     this.scene.add(this.harborWaterRight);
 
     this.harborQuayRight = new THREE.Mesh(
-      new THREE.BoxGeometry(3.2, 0.9, 900),
+      new THREE.BoxGeometry(3.2, 0.9, 568.4),
       this.constructMats.concrete
     );
-    this.harborQuayRight.position.set(136, 0.35, 0);
+    this.harborQuayRight.position.set(136, 0.35, 165.8);
     this.harborQuayRight.receiveShadow = true;
     this.scene.add(this.harborQuayRight);
 
@@ -811,7 +812,11 @@ export class DrawCarArena3D {
     this.hemiLight.groundColor.set(tod.hemiGround);
     this.hemiLight.intensity = tod.hemiIntensity;
     if (this.gfx) {
-      const dir = this.sunVec.clone().negate().normalize();
+      const dir = (this._tmpSunDir || new THREE.Vector3()).set(
+        -this.sunVec.x,
+        -Math.max(0.22, this.sunVec.y),
+        -this.sunVec.z
+      ).normalize();
       this.gfx.setSunState({ direction: dir, color: tod.sunColor, intensity: tod.sunIntensity });
     }
     this.headLight.intensity = tod.headlightIntensity;
@@ -1092,9 +1097,15 @@ export class DrawCarArena3D {
   _setupTrafficPool() {
     this.trafficCars = [];
     const colors = ['#e11d48', '#f59e0b', '#10b981', '#6366f1'];
-    const bodyGeo = new THREE.BoxGeometry(1.75, 0.72, 3.6);
-    const cabinGeo = new THREE.BoxGeometry(1.45, 0.52, 1.8);
+    const bodyGeo = new THREE.BoxGeometry(1.75, 0.68, 3.6);
+    const cabinGeo = new THREE.BoxGeometry(1.45, 0.5, 1.75);
+    const wheelGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 12);
+    wheelGeo.rotateZ(Math.PI * 0.5);
+    const hlGeo = new THREE.BoxGeometry(0.32, 0.14, 0.1);
     const glassMat = new THREE.MeshPhysicalMaterial({ color: '#0f172a', roughness: 0.08, clearcoat: 1.0 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.85 });
+    const hlMat = new THREE.MeshBasicMaterial({ color: '#e0f2fe' });
+    const tlMat = new THREE.MeshBasicMaterial({ color: '#f43f5e' });
     for (let i = 0; i < 4; i++) {
       const grp = new THREE.Group();
       const body = new THREE.Mesh(bodyGeo, new THREE.MeshPhysicalMaterial({
@@ -1109,6 +1120,18 @@ export class DrawCarArena3D {
       const cab = new THREE.Mesh(cabinGeo, glassMat);
       cab.position.set(0, 1.08, -0.15);
       grp.add(cab);
+      for (const [wx, wz] of [[-0.86, -1.15], [0.86, -1.15], [-0.86, 1.15], [0.86, 1.15]]) {
+        const w = new THREE.Mesh(wheelGeo, tireMat);
+        w.position.set(wx, 0.32, wz);
+        grp.add(w);
+      }
+      for (const hx of [-0.55, 0.55]) {
+        const hl = new THREE.Mesh(hlGeo, hlMat);
+        hl.position.set(hx, 0.54, -1.8);
+        const tl = new THREE.Mesh(hlGeo, tlMat);
+        tl.position.set(hx, 0.56, 1.8);
+        grp.add(hl, tl);
+      }
       grp.visible = false;
       this.scene.add(grp);
       this.trafficCars.push({ mesh: grp, progress: i * 0.25, dir: i % 2 === 0 ? 1 : -1 });
@@ -1145,13 +1168,17 @@ export class DrawCarArena3D {
 
   _setupPedestrians() {
     const count = 40;
-    const bodyGeo = new THREE.CylinderGeometry(0.18, 0.22, 0.9, 7);
-    const headGeo = new THREE.SphereGeometry(0.19, 8, 8);
+    const bodyGeo = new THREE.CylinderGeometry(0.18, 0.2, 0.68, 8);
+    const legGeo = new THREE.BoxGeometry(0.14, 0.48, 0.16);
+    const headGeo = new THREE.SphereGeometry(0.18, 10, 8);
     const bodyMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 });
+    const legMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.75 });
     const headMat = new THREE.MeshStandardMaterial({ color: '#fed7aa', roughness: 0.55 });
     this.pedBodies = new THREE.InstancedMesh(bodyGeo, bodyMat, count);
+    this.pedLegs = new THREE.InstancedMesh(legGeo, legMat, count * 2);
     this.pedHeads = new THREE.InstancedMesh(headGeo, headMat, count);
     this.pedBodies.frustumCulled = false;
+    this.pedLegs.frustumCulled = false;
     this.pedHeads.frustumCulled = false;
     this.pedBodies.castShadow = true;
 
@@ -1168,7 +1195,7 @@ export class DrawCarArena3D {
       });
     }
     if (this.pedBodies.instanceColor) this.pedBodies.instanceColor.needsUpdate = true;
-    this.scene.add(this.pedBodies, this.pedHeads);
+    this.scene.add(this.pedBodies, this.pedLegs, this.pedHeads);
   }
 
   _updatePedestrians(constructs, time) {
@@ -1191,22 +1218,39 @@ export class DrawCarArena3D {
       const angle = time * s.speed + s.phase;
       const minRadius = Math.max(hub.width || 10, hub.depth || 10) * 0.5 + 2.5;
       const orbitR = Math.max(s.radius, minRadius);
-      const px = (hub.x || 0) + Math.cos(angle) * orbitR;
-      const pz = (hub.z || 0) + Math.sin(angle) * orbitR;
-      const py = (hub.y || 0) + getTerrainHeightAt(px, pz) + Math.abs(Math.sin(time * 7 + s.phase)) * 0.08;
+      const px = Math.min(132, (hub.x || 0) + Math.cos(angle) * orbitR);
+      const pz = Math.max(-116, (hub.z || 0) + Math.sin(angle) * orbitR);
+      const stride = Math.sin(time * 7 + s.phase);
+      const py = (hub.y || 0) + getTerrainHeightAt(px, pz) + Math.abs(stride) * 0.04;
+      const yaw = -angle;
 
-      this.dummy.position.set(px, py + 0.55, pz);
-      this.dummy.rotation.set(0, -angle, 0);
+      this.dummy.position.set(px, py + 0.82, pz);
+      this.dummy.rotation.set(0, yaw, 0);
       this.dummy.scale.set(1, 1, 1);
       this.dummy.updateMatrix();
       this.pedBodies.setMatrixAt(i, this.dummy.matrix);
 
-      this.dummy.position.set(px, py + 1.18, pz);
+      this.dummy.position.set(px, py + 1.36, pz);
       this.dummy.updateMatrix();
       this.pedHeads.setMatrixAt(i, this.dummy.matrix);
+
+      if (this.pedLegs) {
+        const rx = Math.cos(yaw) * 0.1;
+        const rz = -Math.sin(yaw) * 0.1;
+        this.dummy.position.set(px + rx, py + 0.25, pz + rz);
+        this.dummy.rotation.set(stride * 0.48, yaw, 0);
+        this.dummy.updateMatrix();
+        this.pedLegs.setMatrixAt(i * 2, this.dummy.matrix);
+
+        this.dummy.position.set(px - rx, py + 0.25, pz - rz);
+        this.dummy.rotation.set(-stride * 0.48, yaw, 0);
+        this.dummy.updateMatrix();
+        this.pedLegs.setMatrixAt(i * 2 + 1, this.dummy.matrix);
+      }
     }
     this.pedBodies.instanceMatrix.needsUpdate = true;
     this.pedHeads.instanceMatrix.needsUpdate = true;
+    if (this.pedLegs) this.pedLegs.instanceMatrix.needsUpdate = true;
   }
 
   _setupSkidPool() {
@@ -1496,8 +1540,12 @@ export class DrawCarArena3D {
       }
       if ((c.type === 'crate' || c.type === 'cone' || c.type === 'hydrant') && c.hit) {
         mesh.position.set(c.x, c.y || 0, c.z);
-        mesh.rotation.x += 0.14;
-        mesh.rotation.z += 0.1;
+        if (mesh.userData.hitSpin == null) mesh.userData.hitSpin = 1.0;
+        if (mesh.userData.hitSpin > 0.02) {
+          mesh.rotation.x += 0.14 * mesh.userData.hitSpin;
+          mesh.rotation.z += 0.1 * mesh.userData.hitSpin;
+          mesh.userData.hitSpin *= 0.94;
+        }
       }
       if (c.type === 'glassgate' && c.hit) {
         const pane = mesh.getObjectByName('glassPane');
@@ -1562,34 +1610,45 @@ export class DrawCarArena3D {
       this.gfx?.setupObject(this.carMesh);
       this.carMesh.add(this.headLight);
       this.carMesh.add(this.headLightTarget);
-      // Night headlight ground projection cone (1 lightweight additive mesh)
-      const coneGeo = new THREE.PlaneGeometry(5.2, 16);
-      coneGeo.rotateX(-Math.PI * 0.5);
-      const coneCanvas = document.createElement('canvas');
-      coneCanvas.width = 64;
-      coneCanvas.height = 128;
-      const cctx = coneCanvas.getContext('2d');
-      const grad = cctx.createLinearGradient(0, 128, 0, 0);
-      grad.addColorStop(0, 'rgba(224, 242, 254, 0.42)');
-      grad.addColorStop(0.55, 'rgba(224, 242, 254, 0.14)');
-      grad.addColorStop(1, 'rgba(224, 242, 254, 0.0)');
-      cctx.fillStyle = grad;
-      cctx.beginPath();
-      cctx.moveTo(22, 128);
-      cctx.lineTo(42, 128);
-      cctx.lineTo(64, 0);
-      cctx.lineTo(0, 0);
-      cctx.closePath();
-      cctx.fill();
-      const coneTex = new THREE.CanvasTexture(coneCanvas);
-      const coneMat = new THREE.MeshBasicMaterial({
-        map: coneTex,
+      // 3D volumetric dual headlight beam cones with smooth distance & edge attenuation
+      const beamGeo = new THREE.ConeGeometry(1.75, 13.5, 16, 1, true);
+      beamGeo.translate(0, -6.75, 0);
+      beamGeo.rotateX(Math.PI * 0.52);
+      const beamMat = new THREE.ShaderMaterial({
         transparent: true,
-        blending: THREE.AdditiveBlending,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vNormalV;
+          varying vec3 vViewPos;
+          void main() {
+            vUv = uv;
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = -mvPos.xyz;
+            vNormalV = normalize(normalMatrix * normal);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          varying vec2 vUv;
+          varying vec3 vNormalV;
+          varying vec3 vViewPos;
+          void main() {
+            float distFade = pow(clamp(vUv.y, 0.0, 1.0), 1.7);
+            float rim = abs(dot(normalize(vNormalV), normalize(vViewPos)));
+            float alpha = distFade * pow(rim, 1.4) * 0.22;
+            gl_FragColor = vec4(0.86, 0.95, 1.0, alpha);
+          }
+        `,
       });
-      this.headlightCone = new THREE.Mesh(coneGeo, coneMat);
-      this.headlightCone.position.set(0, 0.08, -9.8);
+      this.headlightCone = new THREE.Group();
+      for (const hx of [-0.52, 0.52]) {
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        beam.position.set(hx, 0.56, -1.75);
+        this.headlightCone.add(beam);
+      }
       this.headlightCone.visible = this.timeOfDay === 'night';
       this.carMesh.add(this.headlightCone);
       this.scene.add(this.carMesh);
@@ -1723,12 +1782,17 @@ export class DrawCarArena3D {
           this.sky.visible = true;
           this.sky.material.uniforms.sunPosition.value.copy(this.sunVec);
         }
-        this.tmpColor.set(a.fogColor).lerp(new THREE.Color(b.fogColor), frac);
+        this.tmpColor2.set(b.fogColor);
+        this.tmpColor.set(a.fogColor).lerp(this.tmpColor2, frac);
         const biomeFogTint = BIOME_PRESETS[this.biome]?.fogTint;
         if (biomeFogTint) {
-          this.tmpColor.lerp(new THREE.Color(biomeFogTint), elev > 0 ? 0.45 : 0.14);
+          this.tmpColor2.set(biomeFogTint);
+          this.tmpColor.lerp(this.tmpColor2, elev > 0 ? 0.45 : 0.14);
         }
-        this.scene.background = this.tmpColor.clone();
+        if (!(this.scene.background instanceof THREE.Color)) {
+          this.scene.background = new THREE.Color();
+        }
+        this.scene.background.copy(this.tmpColor);
         this.scene.fog.color.copy(this.tmpColor);
         this.renderer.toneMappingExposure = a.exposure + (b.exposure - a.exposure) * frac;
         this.hemiLight.intensity = a.hemiIntensity + (b.hemiIntensity - a.hemiIntensity) * frac;
@@ -1736,8 +1800,9 @@ export class DrawCarArena3D {
         this.constructMats.warmLamp.emissiveIntensity = a.lampEmissive + (b.lampEmissive - a.lampEmissive) * frac;
         this.headLight.intensity = a.headlightIntensity + (b.headlightIntensity - a.headlightIntensity) * frac;
         if (this.gfx) {
+          this._tmpSunDir.set(-this.sunVec.x, -Math.max(0.22, this.sunVec.y), -this.sunVec.z).normalize();
           this.gfx.setSunState({
-            direction: this.sunVec.clone().negate().normalize(),
+            direction: this._tmpSunDir,
             intensity: a.sunIntensity + (b.sunIntensity - a.sunIntensity) * frac,
           });
         }
@@ -1947,6 +2012,7 @@ export class DrawCarArena3D {
       this._tmpTargetPos.set(camX, Math.max(1.2, camY), camZ);
       this._tmpTargetLook.set(this.buildTargetX, this.buildTargetY, this.buildTargetZ);
       this.camPos.lerp(this._tmpTargetPos, posAlpha);
+      this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 1.4);
       this.camLook.lerp(this._tmpTargetLook, lookAlpha);
       if (Math.abs(this.camera.fov - 56) > 0.2) {
         this.camera.fov += (56 - this.camera.fov) * (1 - Math.exp(-CAMERA_CONFIG.driveFovDamping * safeDt));
@@ -1962,6 +2028,7 @@ export class DrawCarArena3D {
       this._tmpTargetPos.set(walker.x - fwdX * 5.2, walker.y + 2.55, walker.z - fwdZ * 5.2);
       this._tmpTargetLook.set(walker.x + fwdX * 3.5, walker.y + 1.45, walker.z + fwdZ * 3.5);
       this.camPos.lerp(this._tmpTargetPos, posAlpha);
+      this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 1.4);
       this.camLook.lerp(this._tmpTargetLook, lookAlpha);
       if (Math.abs(this.camera.fov - 60) > 0.2) {
         this.camera.fov += (60 - this.camera.fov) * (1 - Math.exp(-8 * safeDt));
@@ -1990,6 +2057,7 @@ export class DrawCarArena3D {
       this._tmpTargetPos.set(p.x - fwdX * dist, p.y + height, p.z - fwdZ * dist);
       this._tmpTargetLook.set(p.x + fwdX * lookFwd, p.y + 0.9, p.z + fwdZ * lookFwd);
       this.camPos.lerp(this._tmpTargetPos, posAlpha);
+      this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 1.4);
       this.camLook.lerp(this._tmpTargetLook, lookAlpha);
 
       const targetFov = this.reduceMotion ? 58 : (p.boosting ? 72 : 58 + speedRatio * 5);

@@ -83,8 +83,12 @@ export class GraphicsManager {
       camera: this.camera,
       lightIntensity: 2.5,
       shadowBias: -0.0002,
+      shadowNormalBias: 0.03,
     });
     this.csm.fade = true;
+    for (const l of this.csm.lights || []) {
+      if (l.shadow) l.shadow.normalBias = 0.03;
+    }
     for (const mat of this.registeredMaterials) {
       this.csm.setupMaterial(mat);
     }

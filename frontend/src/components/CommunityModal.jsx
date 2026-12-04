@@ -12,10 +12,10 @@ export default function CommunityModal({
   showToast,
 }) {
   return (
-    <div className="dc-help-backdrop" onClick={onClose}>
+    <div className="dc-help-backdrop" role="dialog" aria-modal="true" aria-labelledby="dc-comm-title" onClick={onClose}>
       <div className="dc-help-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-          <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>🗂️ Community Tracks</strong>
+          <strong id="dc-comm-title" style={{ color: '#38bdf8', fontSize: '1rem' }}>🗂️ Community Tracks</strong>
           <button type="button" className="dc-tab-btn" onClick={onClose}>✕ Close</button>
         </div>
         {communityTracks.length === 0 ? (
@@ -51,6 +51,7 @@ export default function CommunityModal({
                     } else {
                       loadBlueprint(stateRef.current, clean);
                       rapierRef.current?.syncConstructs(stateRef.current.constructs);
+                      rapierRef?.current?.respawn(stateRef.current.player.x, stateRef.current.player.y + 1.1, stateRef.current.player.z, 0);
                     }
                     sounds.playLockIn();
                     onClose();

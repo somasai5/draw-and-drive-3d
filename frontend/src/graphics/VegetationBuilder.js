@@ -23,11 +23,45 @@ export function buildVegetationSystem({ barkMat, foliageMat, concreteMat }) {
   const uWindTime = { value: 0 };
   const uWindStrength = { value: 1.0 };
 
-  // 1) GPU-instanced crossed grass tufts with vertex wind sway & distance fade
-  const bladeGeo = new THREE.PlaneGeometry(0.55, 0.72, 1, 2);
-  bladeGeo.translate(0, 0.36, 0);
+  // 1) GPU-instanced 3-way crossed grass tufts with vertex-color AO & wind sway
+  const tuftPositions = [];
+  const tuftNormals = [];
+  const tuftColors = [];
+  const tuftIndices = [];
+  const baseCol = new THREE.Color('#1e3a1a');
+  const tipCol = new THREE.Color('#6ba84f');
+  for (let b = 0; b < 3; b++) {
+    const ang = (b * Math.PI) / 3;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+    const hw = 0.28;
+    const h = 0.72;
+    const lean = 0.09;
+    const vOff = b * 4;
+    // bottom-left, bottom-right, top-right, top-left
+    tuftPositions.push(
+      -hw * cosA, 0, -hw * sinA,
+      hw * cosA, 0, hw * sinA,
+      hw * 0.55 * cosA - lean * sinA, h, hw * 0.55 * sinA + lean * cosA,
+      -hw * 0.55 * cosA - lean * sinA, h, -hw * 0.55 * sinA + lean * cosA
+    );
+    for (let k = 0; k < 4; k++) tuftNormals.push(0, 1, 0);
+    tuftColors.push(
+      baseCol.r, baseCol.g, baseCol.b,
+      baseCol.r, baseCol.g, baseCol.b,
+      tipCol.r, tipCol.g, tipCol.b,
+      tipCol.r, tipCol.g, tipCol.b
+    );
+    tuftIndices.push(vOff, vOff + 1, vOff + 2, vOff, vOff + 2, vOff + 3);
+  }
+  const bladeGeo = new THREE.BufferGeometry();
+  bladeGeo.setAttribute('position', new THREE.Float32BufferAttribute(tuftPositions, 3));
+  bladeGeo.setAttribute('normal', new THREE.Float32BufferAttribute(tuftNormals, 3));
+  bladeGeo.setAttribute('color', new THREE.Float32BufferAttribute(tuftColors, 3));
+  bladeGeo.setIndex(tuftIndices);
   const grassMat = new THREE.MeshStandardMaterial({
-    color: '#3f6e34',
+    color: '#ffffff',
+    vertexColors: true,
     roughness: 0.88,
     metalness: 0.02,
     side: THREE.DoubleSide,

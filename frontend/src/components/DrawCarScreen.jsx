@@ -41,13 +41,15 @@ export default function DrawCarScreen({
     const canvas = padRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    if (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height)) {
-      canvas.width = Math.max(200, Math.floor(rect.width));
-      canvas.height = Math.max(160, Math.floor(rect.height));
+    const w = Math.max(200, Math.floor(rect.width));
+    const h = Math.max(160, Math.floor(rect.height));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
+      canvas.width = Math.floor(w * dpr);
+      canvas.height = Math.floor(h * dpr);
     }
     const ctx = canvas.getContext('2d');
-    const w = canvas.width;
-    const h = canvas.height;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
     // Subtle blueprint grid
@@ -71,7 +73,7 @@ export default function DrawCarScreen({
 
     // Faint car silhouette template guide when enabled
     if (showGuide) {
-      const guide = STARTER_STROKES.coupe;
+      const guide = STARTER_STROKES[presetKey] || STARTER_STROKES.coupe;
       ctx.save();
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
       ctx.lineWidth = 2;
@@ -228,6 +230,7 @@ export default function DrawCarScreen({
           </button>
           <button
             type="button"
+            aria-pressed={presetKey === 'coupe'}
             className={`drawcar-pill ${presetKey === 'coupe' ? 'drawcar-pill--active' : ''}`}
             onClick={() => {
               sounds.playClick();
@@ -241,6 +244,7 @@ export default function DrawCarScreen({
           </button>
           <button
             type="button"
+            aria-pressed={presetKey === 'truck'}
             className={`drawcar-pill ${presetKey === 'truck' ? 'drawcar-pill--active' : ''}`}
             onClick={() => {
               sounds.playClick();
@@ -291,6 +295,8 @@ export default function DrawCarScreen({
           </div>
           <canvas
             ref={padRef}
+            role="img"
+            aria-label="Car side profile sketch pad"
             className="drawcar-pad-canvas"
             onPointerDown={onPadDown}
             onPointerMove={onPadMove}
@@ -349,7 +355,8 @@ export default function DrawCarScreen({
               sounds.playClick();
               liveStrokeRef.current = [];
               renderPad([]);
-              setErrorMsg('Draw a closed car shape from left to right!');
+              setCarProfile({ valid: false, stats: null });
+              setErrorMsg('Pad cleared — draw a closed car shape from left to right!');
             }}
           >
             🧽 Clear Pad

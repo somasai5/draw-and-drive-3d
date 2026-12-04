@@ -89,15 +89,17 @@ export function stepCollectibles(state) {
       state.collectedCount = (state.collectedCount || 0) + 1;
       p.stuntScore = (p.stuntScore || 0) + 250;
       p.nitro = Math.min(100, (p.nitro || 0) + 35);
-      p.lastStuntLabel = '⭐ STUNT STAR +250';
-      p.lastStuntTimer = 2.0;
+      state.stuntScore = (state.stuntScore || 0) + 250;
+      state.lastStuntLabel = '⭐ STUNT STAR +250';
+      state.lastStuntTimer = 2.0;
     }
   }
   if (newlyCollected > 0 && state.collectibles.every((c) => c.collected)) {
     state.starSetsCompleted = (state.starSetsCompleted || 0) + 1;
     p.stuntScore = (p.stuntScore || 0) + 1000;
-    p.lastStuntLabel = '🌟 ALL 12 STARS! +1000';
-    p.lastStuntTimer = 3.0;
+    state.stuntScore = (state.stuntScore || 0) + 1000;
+    state.lastStuntLabel = '🌟 ALL 12 STARS! +1000';
+    state.lastStuntTimer = 3.0;
     for (const c of state.collectibles) c.collected = false;
   }
   return newlyCollected;
@@ -480,11 +482,11 @@ export function sampleSurfaceAt(constructs, x, z, currentY = 0) {
           onRamp = false;
         }
       }
-    } else if (c.type === 'skyscraper' || c.type === 'tower') {
+    } else if (c.type === 'skyscraper' || c.type === 'tower' || c.type === 'helipad') {
       const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
-      const hw = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5;
-      const hd = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5;
-      const roofY = base + (c.height || (c.type === 'tower' ? 40 : 34));
+      const hw = (c.width || (c.type === 'helipad' ? 14 : c.type === 'tower' ? 9 : 10)) * 0.5;
+      const hd = (c.depth || (c.type === 'helipad' ? 14 : c.type === 'tower' ? 9 : 10)) * 0.5;
+      const roofY = base + (c.height || (c.type === 'helipad' ? 2.5 : c.type === 'tower' ? 40 : 34));
       if (Math.abs(lx) <= hw && Math.abs(lz) <= hd && roofY <= currentY + 1.5 && roofY >= bestY) {
         bestY = roofY;
         bestPitch = 0;
@@ -939,6 +941,10 @@ export function stepInteractiveObjects(state, safeDt) {
   const fwdX = -Math.sin(r.yaw);
   const fwdZ = -Math.cos(r.yaw);
   state.time += safeDt;
+  if ((state.lastStuntTimer || 0) > 0) {
+    state.lastStuntTimer = Math.max(0, state.lastStuntTimer - safeDt);
+    if (state.lastStuntTimer === 0) state.lastStuntLabel = '';
+  }
 
   for (const c of state.constructs) {
     if (c.type === 'boost' && Math.hypot(r.x - c.x, r.z - c.z) < 3.8 && Math.abs(r.y - (c.y || 0)) < 1.5) {
@@ -951,6 +957,7 @@ export function stepInteractiveObjects(state, safeDt) {
         r.nitro = r.maxNitro;
         state.stuntScore += 500;
         state.lastStuntLabel = 'SKY RING +500';
+        state.lastStuntTimer = 2.0;
         events.push({ type: 'ring_bonus' });
       }
     } else if (c.type === 'evstation') {
@@ -958,9 +965,10 @@ export function stepInteractiveObjects(state, safeDt) {
       if (Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 3.0) {
         r.nitro = Math.min(r.maxNitro || 100, r.nitro + 45 * safeDt);
         state.lastStuntLabel = '⚡ EV NITRO RECHARGE';
+        state.lastStuntTimer = 1.2;
         if ((c.cooldown || 0) <= 0) {
           c.cooldown = 1.2;
-          events.push({ type: 'boost_pad' });
+          events.push({ type: 'boost_pad', fwdX, fwdZ });
         }
       }
     } else if (c.type === 'billboard' && !c.hit) {
@@ -968,6 +976,7 @@ export function stepInteractiveObjects(state, safeDt) {
         c.hit = true;
         state.stuntScore += 150;
         state.lastStuntLabel = '💥 BILLBOARD SMASH +150';
+        state.lastStuntTimer = 2.0;
         events.push({ type: 'smash_bonus' });
       }
     } else if (c.type === 'jumppad') {
@@ -979,14 +988,19 @@ export function stepInteractiveObjects(state, safeDt) {
         r.nitro = Math.min(r.maxNitro || 100, r.nitro + 25);
         state.stuntScore += 250;
         state.lastStuntLabel = 'JUMP PAD +250';
-        events.push({ type: 'ramp_launch' });
+        state.lastStuntTimer = 2.0;
+        events.push({ type: 'ramp_launch', vy: 18.5 });
       }
     } else if (c.type === 'sweeper') {
       if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
       else if (Math.hypot(r.x - c.x, r.z - c.z) < 4.8 && Math.abs(r.y - (c.y || 0)) < 2.2) {
         c.cooldown = 0.7;
         state.lastStuntLabel = 'SWEEPER HIT!';
-        events.push({ type: 'smash_bonus' });
+        state.lastStuntTimer = 1.6;
+        const dx = r.x - c.x;
+        const dz = r.z - c.z;
+        const len = Math.hypot(dx, dz) || 1;
+        events.push({ type: 'smash_bonus', pushX: (dx / len) * 14, pushZ: (dz / len) * 14 });
       }
     }
   }

@@ -199,9 +199,9 @@ wss.on('connection', (ws) => {
       ws.playerToken = token;
 
       const seed = Math.floor(Math.random() * 999999);
-      send(room.hostWs, { type: 'DRAWCAR_GAME_START', seed, opponentName: room.guestName, isHost: true, token: room.hostToken });
-      send(room.guestWs, { type: 'DRAWCAR_GAME_START', seed, opponentName: room.hostName, isHost: false, token: room.guestToken });
-      send(room.guestWs, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, worldVersion: room.worldVersion });
+      send(room.hostWs, { type: 'DRAWCAR_GAME_START', code, seed, opponentName: room.guestName, isHost: true, token: room.hostToken });
+      send(room.guestWs, { type: 'DRAWCAR_GAME_START', code, seed, opponentName: room.hostName, isHost: false, token: room.guestToken });
+      send(room.guestWs, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, sculpts: room.sculpts || [], worldVersion: room.worldVersion });
       return;
     }
 
@@ -229,7 +229,7 @@ wss.on('connection', (ws) => {
         isHost,
         opponentName: isHost ? (room.guestName || 'Partner') : (room.hostName || 'Partner'),
       });
-      send(ws, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, worldVersion: room.worldVersion });
+      send(ws, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, sculpts: room.sculpts || [], worldVersion: room.worldVersion });
       const oppProfile = isHost ? room.guestProfile : room.hostProfile;
       if (oppProfile) send(ws, { type: 'DRAWCAR_OPP_PROFILE', ...oppProfile });
       const partnerWs = isHost ? room.guestWs : room.hostWs;
@@ -247,6 +247,13 @@ wss.on('connection', (ws) => {
       if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
       rooms.delete(room.code);
       ws.roomCode = null;
+      return;
+    }
+
+    if (msg.type === 'REQUEST_WORLD_SNAPSHOT') {
+      send(ws, { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, sculpts: room.sculpts || [], worldVersion: room.worldVersion });
+      const oppProfile = ws.isHost ? room.guestProfile : room.hostProfile;
+      if (oppProfile) send(ws, { type: 'DRAWCAR_OPP_PROFILE', ...oppProfile });
       return;
     }
 

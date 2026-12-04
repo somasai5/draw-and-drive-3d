@@ -12,6 +12,7 @@ import {
   removeConstructNear,
   resolveCarCollision,
   respawnCar,
+  sampleSurfaceAt,
   smoothRoadPoints,
   snapCoord,
   snapToRoadEndpoint,
@@ -159,6 +160,8 @@ export default function DrawCarPlayScreen({
     left: false,
     right: false,
     boost: false,
+    handbrake: false,
+    jump: false,
     moveX: 0,
     moveY: 0,
   });
@@ -176,6 +179,7 @@ export default function DrawCarPlayScreen({
   const allowStackRef = useRef(false);
   const drawPtsRef = useRef([]);
   const drawingRef = useRef(false);
+  const sculptingRef = useRef(false);
   const lineBrushRef = useRef({ active: false, lx: 0, lz: 0 });
   const panDragRef = useRef({ active: false, mode: 'pan', lx: 0, ly: 0 });
   const flyKeysRef = useRef({ w: false, s: false, a: false, d: false, q: false, e: false, shift: false, ctrl: false });
@@ -323,6 +327,10 @@ export default function DrawCarPlayScreen({
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 2000);
   };
 
+  const sendConstruct = useCallback((action, pieces) => {
+    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action, pieces });
+  }, [isOnline, onSendPacket]);
+
   const onExtraKey = useCallback((e, k) => {
     if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
       setShowHelp((h) => !h);
@@ -340,6 +348,7 @@ export default function DrawCarPlayScreen({
       }
       return;
     }
+    if (modalOpenRef.current) return;
     if (e.key === 'F3') {
       e.preventDefault();
       setShowStats((s) => !s);
@@ -411,8 +420,7 @@ export default function DrawCarPlayScreen({
     }
     if (k === 'r') {
       if (photoModeRef.current) {
-        sounds.stopCarAudio();
-      sounds.stopMusic();
+        showToast('Exit Photo Mode (Esc) to respawn');
       } else if (buildModeRef.current) {
         setYawDeg((d) => (d + (e.shiftKey ? 15 : 90)) % 360);
       } else {
@@ -516,12 +524,13 @@ export default function DrawCarPlayScreen({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [rebindingAction]);
 
-  useGameKeyboard(inputRef, { spaceField: 'boost', shiftField: 'boost', keybinds, onExtraKey });
+  useGameKeyboard(inputRef, { spaceField: 'boost', shiftField: 'handbrake', keybinds, onExtraKey });
 
   useEffect(() => {
     if (!isOnline || !packetListenerRef) return undefined;
-    // Share our drawn car profile with the friend immediately
+    // Share our drawn car profile and request latest world snapshot (e.g. after returning from Draw Pad)
     onSendPacket?.({ type: 'DRAWCAR_CAR_PROFILE', carProfile, paintId });
+    onSendPacket?.({ type: 'REQUEST_WORLD_SNAPSHOT' });
 
     packetListenerRef.current = (msg) => {
       if (msg.type === 'DRAWCAR_OPP_PROFILE') {
@@ -539,6 +548,7 @@ export default function DrawCarPlayScreen({
           arenaRef.current?.refreshTerrainGeometry();
           rapierRef.current?.rebuildTerrainCollider();
         }
+        rapierRef.current?.syncConstructs(st.constructs);
       } else if (msg.type === 'DRAWCAR_OPP_POS') {
         Object.assign(oppRef.current, {
           x: msg.x ?? oppRef.current.x,
@@ -572,7 +582,12 @@ export default function DrawCarPlayScreen({
           undoConstructPiece(st);
         } else if (msg.action === 'remove' && msg.id != null) {
           st.constructs = st.constructs.filter((c) => c.id !== msg.id);
+        } else if (msg.action === 'load_blueprint' && Array.isArray(msg.pieces)) {
+          loadBlueprint(st, msg.pieces);
+          respawnCar(st);
+          rapierRef.current?.respawn(st.player.x, st.player.y + 1.1, st.player.z, 0);
         }
+        rapierRef.current?.syncConstructs(st.constructs);
       } else if (msg.type === 'PARTNER_DISCONNECTED') {
         showToast(msg.message || 'Player disconnected — waiting for reconnect…');
       } else if (msg.type === 'PARTNER_RECONNECTED') {
@@ -648,7 +663,8 @@ export default function DrawCarPlayScreen({
         }
         w.vy -= 22 * rawDt;
         w.y += w.vy * rawDt;
-        const groundY = Math.max(0, getTerrainHeightAt(w.x, w.z));
+        const surf = sampleSurfaceAt(st.constructs, w.x, w.z, w.y);
+        const groundY = Math.max(getTerrainHeightAt(w.x, w.z), surf.y);
         if (w.y <= groundY) {
           w.y = groundY;
           w.vy = 0;
@@ -669,7 +685,11 @@ export default function DrawCarPlayScreen({
           if (comboRef.current.timer === 0) comboRef.current.mult = 1;
         }
         // Drift charge & Mini-Turbo release
-        const isDrifting = st.player.grounded && st.player.speed > 10 && Math.abs(inputRef.current.steer || 0) > 0.25 && inputRef.current.brake;
+        const steerVal = typeof inputRef.current.moveX === 'number' && Math.abs(inputRef.current.moveX) > 0.05
+          ? -inputRef.current.moveX
+          : (inputRef.current.left ? 1 : 0) - (inputRef.current.right ? 1 : 0);
+        const handbrakeHeld = Boolean(inputRef.current.handbrake || inputRef.current.backward);
+        const isDrifting = st.player.grounded && st.player.speed > 10 && Math.abs(steerVal) > 0.25 && handbrakeHeld;
         if (isDrifting) {
           driftRef.current.charge += rawDt;
           const c = driftRef.current.charge;
@@ -704,7 +724,7 @@ export default function DrawCarPlayScreen({
         let stepInput = inputRef.current;
         if (driftBoostRef.current > 0) {
           driftBoostRef.current = Math.max(0, driftBoostRef.current - rawDt);
-          stepInput = { ...inputRef.current, boost: true, throttle: Math.max(0.85, inputRef.current.throttle) };
+          stepInput = { ...inputRef.current, boost: true, forward: true };
         }
 
         accumulator += rawDt;
@@ -723,6 +743,15 @@ export default function DrawCarPlayScreen({
             triggerHaptic(18);
           }
           for (const ev of events) {
+            if (rapierRef.current) {
+              if (ev.type === 'ramp_launch' && ev.vy) {
+                rapierRef.current.applyImpulse(0, ev.vy, 0);
+              } else if (ev.type === 'boost_pad' && ev.fwdX != null) {
+                rapierRef.current.applyImpulse(ev.fwdX * 12, 0, ev.fwdZ * 12);
+              } else if (ev.type === 'smash_bonus' && ev.pushX != null) {
+                rapierRef.current.applyImpulse(ev.pushX, 3.5, ev.pushZ);
+              }
+            }
             if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
               sounds.playLockIn();
               triggerHaptic(ev.type === 'lap_complete' ? [20, 40, 30] : 14);
@@ -842,6 +871,21 @@ export default function DrawCarPlayScreen({
           const scale = 0.65;
           const cx = w * 0.5;
           const cy = h * 0.5;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(cx, cy, cx - 2, 0, Math.PI * 2);
+          ctx.clip();
+
+          // Subtle radar range rings & North indicator
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.16)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.arc(cx, cy, cx * 0.48, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.75)';
+          ctx.font = 'bold 9px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText('N', cx, 11);
 
           ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
           ctx.lineWidth = 2;
@@ -891,6 +935,7 @@ export default function DrawCarPlayScreen({
           ctx.closePath();
           ctx.fill();
           ctx.restore();
+          ctx.restore();
         }
       }
 
@@ -917,7 +962,7 @@ export default function DrawCarPlayScreen({
         const slipping = Boolean(
           st.player.grounded &&
           st.player.speed > 10 &&
-          (Math.abs(st.player.steer || 0) > 0.35 || inputRef.current.brake)
+          (Math.abs(st.player.steer || 0) > 0.28 || inputRef.current.handbrake || inputRef.current.backward)
         );
         sounds.updateCarAudio({ speed: st.player.speed, boosting: st.player.boosting, active: true, slipping });
       }
@@ -1053,10 +1098,11 @@ export default function DrawCarPlayScreen({
     }
 
     if (tool === 'sculpt_up' || tool === 'sculpt_down') {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      sculptingRef.current = true;
       const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
       addTerrainSculpt(pt.x, pt.z, delta, 20);
       arenaRef.current?.refreshTerrainGeometry();
-      rapierRef.current?.rebuildTerrainCollider();
       if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'sculpt', x: pt.x, z: pt.z, delta, radius: 20 });
       sounds.playClick();
       showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
@@ -1130,13 +1176,11 @@ export default function DrawCarPlayScreen({
     const tool = buildToolRef.current;
     if (tool === 'erase' || tool === 'pan' || tool === 'pick') return;
     if (tool === 'sculpt_up' || tool === 'sculpt_down') {
+      if (!sculptingRef.current) return;
       const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
       addTerrainSculpt(pt.x, pt.z, delta, 20);
       arenaRef.current?.refreshTerrainGeometry();
-      rapierRef.current?.rebuildTerrainCollider();
       if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'sculpt', x: pt.x, z: pt.z, delta, radius: 20 });
-      sounds.playClick();
-      showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
       return;
     }
 
@@ -1178,6 +1222,10 @@ export default function DrawCarPlayScreen({
     photoDragRef.current.active = false;
     panDragRef.current.active = false;
     lineBrushRef.current.active = false;
+    if (sculptingRef.current) {
+      sculptingRef.current = false;
+      rapierRef.current?.rebuildTerrainCollider();
+    }
     if (!drawingRef.current) return;
     drawingRef.current = false;
     const pts = drawPtsRef.current;
@@ -1391,6 +1439,24 @@ export default function DrawCarPlayScreen({
                   {!buildMode && (
                     <button
                       type="button"
+                      aria-label="Respawn car"
+                      className="dc-nav-btn dc-nav-btn--icon"
+                      title="Respawn (R)"
+                      onClick={() => {
+                        respawnCar(stateRef.current);
+                        rapierRef.current?.respawn(stateRef.current.player.x, stateRef.current.player.y + 1.1, stateRef.current.player.z, 0);
+                        sounds.playClick();
+                        showToast('Respawned');
+                      }}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" />
+                      </svg>
+                    </button>
+                  )}
+                  {!buildMode && (
+                    <button
+                      type="button"
                       aria-label="Cycle camera angle"
                       className="dc-nav-btn dc-nav-btn--icon"
                       title="Camera angle (C)"
@@ -1502,7 +1568,7 @@ export default function DrawCarPlayScreen({
         )}
         {showTutorial && !cleanHud && (
           <div
-            className="dc-toast"
+            className="dc-toast dc-tutorial-banner"
             style={{
               top: 64 + (toast ? 40 : 0) + (physicsLoading && !buildMode ? 40 : 0),
               background: 'rgba(15, 23, 42, 0.92)',
@@ -2009,6 +2075,12 @@ export default function DrawCarPlayScreen({
               )
             ) : (
               <>
+                {!cleanHud && (
+                  <div className="dc-mobile-hud">
+                    <span>{hud.speed} KM/H</span>
+                    <span style={{ color: '#38bdf8' }}>⚡{hud.nitro}%</span>
+                  </div>
+                )}
                 <div
                   className="ff-joystick-zone"
                   onPointerDown={onJoyDown}
@@ -2020,6 +2092,26 @@ export default function DrawCarPlayScreen({
                 </div>
 
                 <div className="ff-actions">
+                  {walkMode ? (
+                    <button
+                      type="button"
+                      className="ff-btn ff-btn--nitro"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        if (walkerRef.current.grounded) {
+                          walkerRef.current.vy = 8.4;
+                          walkerRef.current.grounded = false;
+                          sounds.playPop();
+                        }
+                      }}
+                    >
+                      <span>JUMP</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="ff-btn" {...bindBtn('handbrake')}>
+                      <span>DRIFT</span>
+                    </button>
+                  )}
                   <button type="button" className="ff-btn" {...bindBtn('backward')}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
                       <rect x="6" y="6" width="12" height="12" rx="2" />

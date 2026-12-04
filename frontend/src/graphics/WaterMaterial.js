@@ -75,15 +75,17 @@ export function createHarborWaterMaterial(normalMap) {
         vec3 shallowCol = vec3(0.08, 0.42, 0.52);
         vec3 deepCol = vec3(0.03, 0.18, 0.28);
         vec3 skyTint = vec3(0.58, 0.76, 0.90);
-        // Shoreline proximity to harbor quay walls (z = -120 and x = 32)
+        // Shoreline proximity to harbor quay walls (z = -120 and x = 136)
         float distZ = abs(vWaterWorldPos.z + 120.0);
-        float distX = abs(vWaterWorldPos.x - 32.0);
+        float distX = abs(vWaterWorldPos.x - 136.0);
         float shoreDist = min(distZ, distX);
         float shoreBlend = 1.0 - smoothstep(0.0, 22.0, shoreDist);
         diffuseColor.rgb = mix(deepCol, shallowCol, shoreBlend);
         if (uWaterQuality > 0.5) {
           float waveFoam = sin(shoreDist * 1.4 - uWaterTime * 3.2 + sin(vWaterWorldPos.x * 0.25) * 2.0);
           float foam = (1.0 - smoothstep(0.0, 3.8, shoreDist)) * smoothstep(0.2, 0.85, waveFoam);
+          float ripple = sin(vWaterWorldPos.x * 0.18 + uWaterTime * 1.6) * cos(vWaterWorldPos.z * 0.22 - uWaterTime * 1.3);
+          diffuseColor.rgb += vec3(0.02, 0.05, 0.07) * ripple;
           diffuseColor.rgb = mix(diffuseColor.rgb, skyTint, fresnel * 0.55);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.95, 1.0), foam * 0.72);
         }`

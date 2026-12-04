@@ -378,7 +378,21 @@ export class RapierVehicleWorld {
     r.speed = Math.hypot(newVel.x, newVel.z);
     r.quat = q;
     r.yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
-    r.grounded = this.vehicle.wheelIsInContact(0) || this.vehicle.wheelIsInContact(2);
+    r.grounded = [0, 1, 2, 3].some((i) => this.vehicle.wheelIsInContact(i));
+    r.steer = this.steerAngle;
+
+    // Sync dynamic crate rigid bodies back to renderable construct positions
+    if (Array.isArray(state.constructs)) {
+      for (const c of state.constructs) {
+        if (c.type !== 'crate') continue;
+        const entry = this.constructBodies.get(c.id);
+        if (!entry) continue;
+        const t = entry.body.translation();
+        c.x = t.x;
+        c.y = Math.max(0, t.y - 0.65);
+        c.z = t.z;
+      }
+    }
 
     // Kill-plane safety
     if (pos.y < SIM_CONFIG.killPlaneY || Math.abs(pos.x) > SIM_CONFIG.worldBounds || Math.abs(pos.z) > SIM_CONFIG.worldBounds) {
@@ -387,6 +401,12 @@ export class RapierVehicleWorld {
 
     state.distance += r.speed * dt;
     state.topSpeed = Math.max(state.topSpeed, Math.round(r.speed * 4.5));
+  }
+
+  applyImpulse(ix = 0, iy = 0, iz = 0) {
+    if (!this.chassisBody) return;
+    const mass = this.chassisBody.mass();
+    this.chassisBody.applyImpulse({ x: ix * mass, y: iy * mass, z: iz * mass }, true);
   }
 
   getDebugBuffers() {

@@ -55,8 +55,16 @@ function createContactShadowTex() {
 }
 
 let cachedShadowTex = null;
+let sharedBrakeDiscMat = null;
+let sharedCaliperMat = null;
 
 function createWheel(rubberMat, alloyMat, accentMat) {
+  if (!sharedBrakeDiscMat) {
+    sharedBrakeDiscMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.9, roughness: 0.28 });
+  }
+  if (!sharedCaliperMat) {
+    sharedCaliperMat = new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.3, metalness: 0.45 });
+  }
   const g = new THREE.Group();
 
   // Performance tire tread + rounded sidewall shoulder
@@ -87,14 +95,14 @@ function createWheel(rubberMat, alloyMat, accentMat) {
   // Visible brake disc + red performance caliper
   const disc = new THREE.Mesh(
     new THREE.CylinderGeometry(0.22, 0.22, 0.05, 18),
-    new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.9, roughness: 0.28 })
+    sharedBrakeDiscMat
   );
   disc.rotation.z = Math.PI * 0.5;
   g.add(disc);
 
   const caliper = new THREE.Mesh(
     new THREE.BoxGeometry(0.11, 0.14, 0.16),
-    new THREE.MeshStandardMaterial({ color: '#ef4444', roughness: 0.3, metalness: 0.45 })
+    sharedCaliperMat
   );
   caliper.position.set(0.02, 0.11, 0.13);
   g.add(caliper);
@@ -182,23 +190,28 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
     envMapIntensity: 2.2,
   });
 
-  // Recessed tinted glass window band matched to the drawn silhouette
+  // Recessed tinted glass cabin band matched to upper silhouette (clamped above beltline)
   const winShape = new THREE.Shape();
   const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
   const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
-  winShape.moveTo(cx + (pts[0].x - cx) * 0.62, cy + (pts[0].y - cy) * 0.64 + 0.09);
+  const beltY = cy + 0.02;
+  const wx0 = cx + (pts[0].x - cx) * 0.6;
+  const wy0 = Math.max(beltY, cy + (pts[0].y - cy) * 0.64 + 0.1);
+  winShape.moveTo(wx0, wy0);
   for (let i = 1; i < pts.length; i++) {
-    winShape.lineTo(cx + (pts[i].x - cx) * 0.62, cy + (pts[i].y - cy) * 0.64 + 0.09);
+    const wx = cx + (pts[i].x - cx) * 0.6;
+    const wy = Math.max(beltY, cy + (pts[i].y - cy) * 0.64 + 0.1);
+    winShape.lineTo(wx, wy);
   }
   winShape.closePath();
   const winGeo = new THREE.ExtrudeGeometry(winShape, {
-    depth: 1.48,
+    depth: 1.36,
     bevelEnabled: true,
-    bevelThickness: 0.04,
-    bevelSize: 0.03,
+    bevelThickness: 0.035,
+    bevelSize: 0.025,
     bevelSegments: 2,
   });
-  winGeo.translate(0, 0, -0.74);
+  winGeo.translate(0, 0, -0.68);
   winGeo.rotateY(Math.PI * 0.5);
   const cabin = new THREE.Mesh(winGeo, glassMat);
   cabin.position.y = 0.34;
@@ -357,12 +370,20 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
     pipe.position.set(ex, 0.44, rearZ + 0.06);
     root.add(pipe);
 
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.3, 10), flameMat);
-    flame.rotation.x = Math.PI * 0.5;
-    flame.position.set(ex, 0.44, rearZ + 0.78);
-    flame.visible = false;
-    root.add(flame);
-    flames.push(flame);
+    const flameGrp = new THREE.Group();
+    flameGrp.position.set(ex, 0.44, rearZ + 0.72);
+    flameGrp.visible = false;
+    const outerFlame = new THREE.Mesh(new THREE.ConeGeometry(0.19, 1.35, 10), flameMat);
+    outerFlame.rotation.x = Math.PI * 0.5;
+    const coreFlame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.09, 0.85, 8),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color('#e0f2fe').multiplyScalar(2.8) })
+    );
+    coreFlame.rotation.x = Math.PI * 0.5;
+    coreFlame.position.z = -0.18;
+    flameGrp.add(outerFlame, coreFlame);
+    root.add(flameGrp);
+    flames.push(flameGrp);
   }
 
   // Optional Roof Plasma Turret
@@ -412,7 +433,15 @@ export class DrawCarGarage3D {
     container.appendChild(this.renderer.domElement);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromScene(buildDrawStudioEnv(), 0.035);
+    const envScene = buildDrawStudioEnv();
+    this.envRT = pmrem.fromScene(envScene, 0.035);
+    envScene.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
     this.scene.environment = this.envRT.texture;
     pmrem.dispose();
 
@@ -424,6 +453,7 @@ export class DrawCarGarage3D {
 
     this.turntable = new THREE.Group();
     this.carHolder = new THREE.Group();
+    this.carHolder.position.y = 0.14;
     this.turntable.add(this.carHolder);
     this.scene.add(this.turntable);
 
@@ -467,7 +497,15 @@ export class DrawCarGarage3D {
 
   setCar(carProfile, paintId) {
     while (this.carHolder.children.length > 0) {
-      this.carHolder.remove(this.carHolder.children[0]);
+      const old = this.carHolder.children[0];
+      this.carHolder.remove(old);
+      old.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
     }
     if (!carProfile?.valid) return;
     const mesh = buildDrawnCarMesh(carProfile, paintId);

@@ -256,7 +256,7 @@ export function buildWorldLandmarks() {
   airport.add(runway);
   const rwyLineGeo = track(new THREE.PlaneGeometry(1.0, 6.0));
   rwyLineGeo.rotateX(-Math.PI * 0.5);
-  const rwyLineMat = track(new THREE.MeshBasicMaterial({ color: '#f8fafc' }));
+  const rwyLineMat = track(new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.85 }));
   const dashZs = [];
   for (let z = -54; z <= 54; z += 14) dashZs.push(z);
   const dashInst = new THREE.InstancedMesh(rwyLineGeo, rwyLineMat, dashZs.length);
@@ -446,7 +446,7 @@ export function buildWorldLandmarks() {
   const cwCenters = [[0, 54], [0, -48], [64, 54], [64, -48]];
   const cwGeo = track(new THREE.PlaneGeometry(0.75, 3.2));
   cwGeo.rotateX(-Math.PI * 0.5);
-  const cwMat = track(new THREE.MeshBasicMaterial({ color: '#f8fafc', polygonOffset: true, polygonOffsetFactor: -3 }));
+  const cwMat = track(new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -3 }));
   const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, cwCenters.length * 10);
   let cwIdx = 0;
   for (const [ix, iz] of cwCenters) {
@@ -478,11 +478,36 @@ export function buildWorldLandmarks() {
   pier.rotation.x = -0.14;
   beachGroup.add(pier);
 
-  // Instanced Palm Trees (8) & Beach Parasols (6)
-  const palmTrunkGeo = track(new THREE.CylinderGeometry(0.28, 0.48, 7.5, 6));
-  const palmCrownGeo = track(new THREE.ConeGeometry(2.8, 2.2, 6));
+  // Instanced Palm Trees (8) with arched 6-frond 3D crowns
+  const palmTrunkGeo = track(new THREE.CylinderGeometry(0.26, 0.48, 7.5, 7));
+  const frondPos = [];
+  const frondIdx = [];
+  for (let f = 0; f < 6; f++) {
+    const a = (f / 6) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const px = -sa;
+    const pz = ca;
+    const base = f * 6;
+    frondPos.push(
+      px * 0.22, 0, pz * 0.22,
+      -px * 0.22, 0, -pz * 0.22,
+      ca * 1.9 + px * 0.55, 0.55, sa * 1.9 + pz * 0.55,
+      ca * 1.9 - px * 0.55, 0.55, sa * 1.9 - pz * 0.55,
+      ca * 3.6 + px * 0.14, -0.55, sa * 3.6 + pz * 0.14,
+      ca * 3.6 - px * 0.14, -0.55, sa * 3.6 - pz * 0.14
+    );
+    frondIdx.push(
+      base, base + 1, base + 2, base + 1, base + 3, base + 2,
+      base + 2, base + 3, base + 4, base + 3, base + 5, base + 4
+    );
+  }
+  const palmCrownGeo = track(new THREE.BufferGeometry());
+  palmCrownGeo.setAttribute('position', new THREE.Float32BufferAttribute(frondPos, 3));
+  palmCrownGeo.setIndex(frondIdx);
+  palmCrownGeo.computeVertexNormals();
   const palmTrunkMat = track(new THREE.MeshStandardMaterial({ color: '#78350f', roughness: 0.92 }));
-  const palmCrownMat = track(new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.82 }));
+  const palmCrownMat = track(new THREE.MeshStandardMaterial({ color: '#16a34a', roughness: 0.78, side: THREE.DoubleSide }));
   const palmTrunks = new THREE.InstancedMesh(palmTrunkGeo, palmTrunkMat, 8);
   const palmCrowns = new THREE.InstancedMesh(palmCrownGeo, palmCrownMat, 8);
   for (let i = 0; i < 8; i++) {
@@ -521,11 +546,25 @@ export function buildWorldLandmarks() {
 
   // 14. Landing & Takeoff Cargo Plane
   const plane = new THREE.Group();
-  const fuse = new THREE.Mesh(track(new THREE.CylinderGeometry(1.1, 0.85, 11, 10)), boatHullMat);
+  plane.rotation.order = 'YXZ';
+  const fuse = new THREE.Mesh(track(new THREE.CylinderGeometry(1.1, 0.85, 11, 12)), boatHullMat);
   fuse.rotation.x = Math.PI * 0.5;
   plane.add(fuse);
+  const nose = new THREE.Mesh(track(new THREE.ConeGeometry(1.1, 2.6, 12)), boatHullMat);
+  nose.rotation.x = Math.PI * 0.5;
+  nose.position.z = 6.8;
+  plane.add(nose);
+  const cockpitWin = new THREE.Mesh(track(new THREE.BoxGeometry(1.3, 0.55, 1.1)), deckMat);
+  cockpitWin.position.set(0, 0.68, 5.2);
+  plane.add(cockpitWin);
   const wings = new THREE.Mesh(track(new THREE.BoxGeometry(15, 0.25, 2.4)), boatAccentMat);
   plane.add(wings);
+  for (const ex of [-3.6, 3.6]) {
+    const pod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.45, 0.42, 2.2, 10)), steelMat);
+    pod.rotation.x = Math.PI * 0.5;
+    pod.position.set(ex, -0.45, 0.4);
+    plane.add(pod);
+  }
   const tail = new THREE.Mesh(track(new THREE.BoxGeometry(4.6, 0.22, 1.4)), boatAccentMat);
   tail.position.set(0, 0.3, -4.6);
   plane.add(tail);
@@ -627,9 +666,23 @@ export function buildWorldLandmarks() {
     body.position.y = 1.8;
     car.add(body);
     if (i === 0) {
-      const hl = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 0.5, 0.3)), warmGlowMat);
-      hl.position.set(0, 1.4, 4.8);
-      car.add(hl);
+      const noseSlope = new THREE.Mesh(track(new THREE.BoxGeometry(2.5, 1.6, 2.2)), beaconRedMat);
+      noseSlope.position.set(0, 1.1, 5.1);
+      noseSlope.rotation.x = 0.42;
+      const cabWin = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.75, 0.3)), deckMat);
+      cabWin.position.set(0, 2.25, 4.78);
+      const hl = new THREE.Mesh(track(new THREE.BoxGeometry(1.4, 0.45, 0.3)), warmGlowMat);
+      hl.position.set(0, 1.25, 6.0);
+      car.add(noseSlope, cabWin, hl);
+    } else {
+      const winBand = new THREE.Mesh(track(new THREE.BoxGeometry(2.56, 0.85, 7.2)), deckMat);
+      winBand.position.y = 2.1;
+      car.add(winBand);
+    }
+    for (const bz of [-2.8, 2.8]) {
+      const bogie = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.55, 1.6)), steelMat);
+      bogie.position.set(0, 0.35, bz);
+      car.add(bogie);
     }
     group.add(car);
     trainCars.push(car);
@@ -638,8 +691,15 @@ export function buildWorldLandmarks() {
   // 17. Animated City Patrol Helicopter
   const heli = new THREE.Group();
   const hBody = new THREE.Mesh(track(new THREE.BoxGeometry(2.2, 1.8, 5.2)), boatAccentMat);
+  const hCanopy = new THREE.Mesh(track(new THREE.SphereGeometry(1.18, 12, 8)), deckMat);
+  hCanopy.scale.set(0.9, 0.72, 1.35);
+  hCanopy.position.set(0, 0.15, 2.1);
   const hTail = new THREE.Mesh(track(new THREE.BoxGeometry(0.55, 0.6, 4.2)), boatHullMat);
   hTail.position.set(0, 0.4, -4.2);
+  const hFin = new THREE.Mesh(track(new THREE.BoxGeometry(0.18, 1.5, 0.95)), beaconRedMat);
+  hFin.position.set(0, 0.9, -5.8);
+  const hMast = new THREE.Mesh(track(new THREE.CylinderGeometry(0.22, 0.28, 0.6, 8)), steelMat);
+  hMast.position.set(0, 1.0, 0);
   const hSkidGeo = track(new THREE.BoxGeometry(0.2, 0.2, 4.4));
   for (const sx of [-1.0, 1.0]) {
     const skid = new THREE.Mesh(hSkidGeo, steelMat);
@@ -652,7 +712,7 @@ export function buildWorldLandmarks() {
   tailRotor.position.set(0.35, 0.6, -6.1);
   const hLight = new THREE.Mesh(track(new THREE.SphereGeometry(0.32, 6, 6)), warmGlowMat);
   hLight.position.set(0, -0.95, 2.2);
-  heli.add(hBody, hTail, mainRotor, tailRotor, hLight);
+  heli.add(hBody, hCanopy, hTail, hFin, hMast, mainRotor, tailRotor, hLight);
   group.add(heli);
 
   // 18. Solar Panel Farm, Municipal Water Tower & Power Transmission Pylons

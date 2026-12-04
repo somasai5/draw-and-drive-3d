@@ -337,8 +337,9 @@ export default function App() {
                     type="button"
                     className="hub-btn hub-btn--join"
                     onClick={() => {
-                      navigator.clipboard?.writeText(roomCode);
-                      setCopiedMsg('Code copied!');
+                      navigator.clipboard?.writeText(roomCode)
+                        ?.then(() => setCopiedMsg('Code copied!'))
+                        ?.catch(() => setCopiedMsg('Copy failed — select code manually'));
                       setTimeout(() => setCopiedMsg(''), 1800);
                     }}
                   >
@@ -350,8 +351,9 @@ export default function App() {
                     style={{ borderColor: 'rgba(16,185,129,0.5)', background: 'rgba(16,185,129,0.16)', color: '#a7f3d0' }}
                     onClick={() => {
                       const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
-                      navigator.clipboard?.writeText(url);
-                      setCopiedMsg('Invite link copied!');
+                      navigator.clipboard?.writeText(url)
+                        ?.then(() => setCopiedMsg('Invite link copied!'))
+                        ?.catch(() => setCopiedMsg('Copy failed — share code manually'));
                       setTimeout(() => setCopiedMsg(''), 1800);
                     }}
                   >
@@ -437,17 +439,36 @@ export default function App() {
                     className="hub-input"
                     value={joinInput}
                     onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        const code = joinInput.trim().toUpperCase();
+                        if (!code) {
+                          setStatusMsg('Enter a room code first.');
+                          return;
+                        }
+                        connectWs((ws) => {
+                          sessionRef.current = { code, token: '' };
+                          ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
+                        });
+                      }
+                    }}
                     placeholder="ENTER ROOM CODE"
                     style={{ flex: 1, letterSpacing: '0.1em', fontVariantNumeric: 'tabular-nums' }}
                   />
                   <button
                     type="button"
                     className="hub-btn hub-btn--join"
-                    onClick={() => connectWs((ws) => {
+                    onClick={() => {
                       const code = joinInput.trim().toUpperCase();
-                      sessionRef.current = { code, token: '' };
-                      ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
-                    })}
+                      if (!code) {
+                        setStatusMsg('Enter a room code first.');
+                        return;
+                      }
+                      connectWs((ws) => {
+                        sessionRef.current = { code, token: '' };
+                        ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
+                      });
+                    }}
                   >
                     Join
                   </button>

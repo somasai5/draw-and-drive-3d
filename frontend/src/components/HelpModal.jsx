@@ -8,31 +8,30 @@ export default function HelpModal({
   onClose,
 }) {
   return (
-    <div className="dc-help-backdrop" onClick={onClose}>
+    <div className="dc-help-backdrop" role="dialog" aria-modal="true" aria-labelledby="dc-help-title" onClick={onClose}>
       <div className="dc-help-modal" onClick={(e) => e.stopPropagation()}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>🎮 Controls & Shortcuts</strong>
+          <strong id="dc-help-title" style={{ color: '#38bdf8', fontSize: '1rem' }}>🎮 Controls & Shortcuts</strong>
           <button type="button" className="dc-tab-btn" onClick={onClose}>✕ Close</button>
         </div>
         <div className="dc-help-grid">
           <div>
-            <strong style={{ color: '#fde047' }}>🚗 Drive Mode</strong><br />
-            WASD / Arrows — Steer & Drive<br />
-            Space / Shift — Nitro Boost<br />
-            R — Respawn Car<br />
-            C — Switch Camera Angle<br />
-            B / Enter — Switch to Build<br />
-            H — Toggle Clean View<br />
-            F3 — FPS & Draw Calls
+            <strong style={{ color: '#fde047' }}>🚗 Drive & Walk Mode</strong><br />
+            {formatKeyLabel(keybinds.forward)} / {formatKeyLabel(keybinds.backward)} / {formatKeyLabel(keybinds.left)} / {formatKeyLabel(keybinds.right)} — Drive<br />
+            {formatKeyLabel(keybinds.boost)} — Nitro Boost<br />
+            {formatKeyLabel(keybinds.handbrake)} — Handbrake / Drift<br />
+            F — Exit / Enter Car (Space Jump)<br />
+            R — Respawn · C — Camera · P — Photo<br />
+            B / Enter — Build · H — Clean HUD · F3/F4 — Debug
           </div>
           <div>
             <strong style={{ color: '#34d399' }}>🛠 Build Mode</strong><br />
             WASD + Q/E — Free-Fly Camera<br />
             Shift / Ctrl — Fast / Slow Fly<br />
-            Right-Drag — Pan Camera<br />
-            Middle / Alt-Drag — Orbit<br />
+            Right-Drag — Pan · Alt-Drag — Orbit<br />
             Wheel / Alt+Wheel — Zoom / Height<br />
             R / Shift+R — Rotate 90° / 15°<br />
+            M — Mirror · I — Pick · Ctrl+Z/Y — Undo/Redo<br />
             1 / 2 / 3 / Home — Top / Iso / Street / Frame
           </div>
         </div>
