@@ -23,6 +23,7 @@ import {
 } from '../utils/drawCarModes';
 import SettingsPopover from './SettingsPopover';
 import HelpModal from './HelpModal';
+import CommunityModal from './CommunityModal';
 import { SIM_CONFIG } from '../config/gameConfig';
 import { detectDefaultQualityTier } from '../graphics/GraphicsManager';
 import { sanitizePieceList } from '../utils/pieceSanitizer';
@@ -1961,58 +1962,15 @@ export default function DrawCarPlayScreen({
         ) : null}
 
         {showCommunity && (
-          <div className="dc-help-backdrop" onClick={() => setShowCommunity(false)}>
-            <div className="dc-help-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>🗂️ Community Tracks</strong>
-                <button type="button" className="dc-tab-btn" onClick={() => setShowCommunity(false)}>✕ Close</button>
-              </div>
-              {communityTracks.length === 0 ? (
-                <p style={{ color: '#94a3b8', fontSize: '0.84rem', margin: '12px 0' }}>
-                  No community tracks published yet — click 🌐 Publish to share yours!
-                </p>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 280, overflowY: 'auto' }}>
-                  {communityTracks.map((tr) => (
-                    <div
-                      key={tr.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '8px 10px',
-                        borderRadius: 10,
-                        background: 'rgba(15, 23, 42, 0.72)',
-                        border: '1px solid rgba(148, 163, 184, 0.2)',
-                      }}
-                    >
-                      <div>
-                        <div style={{ color: '#f8fafc', fontWeight: 700, fontSize: '0.85rem' }}>{tr.name}</div>
-                        <div style={{ color: '#94a3b8', fontSize: '0.72rem' }}>by {tr.author} · {tr.pieceCount} pieces</div>
-                      </div>
-                      <button
-                        type="button"
-                        className="dc-drive-cta"
-                        onClick={() => {
-                          if (isOnline) {
-                            onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'load_blueprint', pieces: tr.pieces });
-                          } else {
-                            loadBlueprint(stateRef.current, tr.pieces);
-                            rapierRef.current?.syncConstructs(stateRef.current.constructs);
-                          }
-                          sounds.playLockIn();
-                          setShowCommunity(false);
-                          showToast(`Loaded "${tr.name}"!`);
-                        }}
-                      >
-                        Load
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+          <CommunityModal
+            communityTracks={communityTracks}
+            isOnline={isOnline}
+            onSendPacket={onSendPacket}
+            stateRef={stateRef}
+            rapierRef={rapierRef}
+            onClose={() => setShowCommunity(false)}
+            showToast={showToast}
+          />
         )}
 
         {showHelp && (
