@@ -591,10 +591,9 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
     bulb.position.set(0, 7.52, -2.1);
     grp.add(bulb);
     if (mats.lampPool) {
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), mats.lampPool);
-      pool.rotation.x = -Math.PI * 0.5;
-      pool.position.set(0, 0.22, -2.1);
-      grp.add(pool);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(3.4, 7.2, 16, 1, true), mats.lampPool);
+      cone.position.set(0, 3.9, -2.1);
+      grp.add(cone);
     }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;

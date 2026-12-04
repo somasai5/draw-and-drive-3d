@@ -55,6 +55,7 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(false);
   const [isHost, setIsHost] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
+  const [connecting, setConnecting] = useState(false);
   const [pingMs, setPingMs] = useState(null);
   const [showroomPaint, setShowroomPaint] = useState('cobalt');
   const [showroomPreset, setShowroomPreset] = useState('coupe');
@@ -106,6 +107,7 @@ export default function App() {
     }
 
     pendingOpenRef.current = onOpen;
+    setConnecting(true);
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
     ws.onopen = () => {
@@ -136,6 +138,7 @@ export default function App() {
           return;
         }
         if (msg.type === 'ROOM_CREATED') {
+          setConnecting(false);
           sessionRef.current = { code: msg.code, token: msg.token || '' };
           saveSession(sessionRef.current);
           setRoomCode(msg.code);
@@ -144,6 +147,7 @@ export default function App() {
           setStatusMsg('');
           setMode('waiting');
         } else if (msg.type === 'DRAWCAR_GAME_START') {
+          setConnecting(false);
           sessionRef.current = {
             code: msg.code || sessionRef.current.code,
             token: msg.token || sessionRef.current.token,
@@ -156,6 +160,7 @@ export default function App() {
           setStatusMsg('');
           setMode('play');
         } else if (msg.type === 'RECONNECTED') {
+          setConnecting(false);
           reconnectAttemptRef.current = 0;
           setRoomCode(msg.code || sessionRef.current.code);
           setIsHost(Boolean(msg.isHost));
@@ -171,6 +176,7 @@ export default function App() {
           setStatusMsg('');
           packetListenerRef.current?.(msg);
         } else if (msg.type === 'ERROR') {
+          setConnecting(false);
           if (msg.message === 'Room expired' || msg.message === 'Invalid reconnect token') {
             sessionRef.current = { code: '', token: '' };
             saveSession(null);
@@ -191,8 +197,12 @@ export default function App() {
         console.warn('Malformed WebSocket message:', err);
       }
     };
-    ws.onerror = () => setStatusMsg('Could not reach multiplayer server. You can still play Solo!');
+    ws.onerror = () => {
+      setConnecting(false);
+      setStatusMsg('Could not reach multiplayer server. You can still play Solo!');
+    };
     ws.onclose = () => {
+      setConnecting(false);
       clearHeartbeat();
       if (wsRef.current === ws) wsRef.current = null;
       if (intentionalCloseRef.current) return;
@@ -439,10 +449,11 @@ export default function App() {
               <div className="hub-online-box">
                 <button
                   type="button"
+                  disabled={connecting}
                   className="hub-btn hub-btn--online"
                   onClick={() => connectWs((ws) => ws.send(JSON.stringify({ type: 'CREATE_ROOM', name })))}
                 >
-                  Create Online Room
+                  {connecting ? 'Connecting…' : 'Create Online Room'}
                 </button>
                 <div className="hub-join-row">
                   <input
@@ -468,6 +479,7 @@ export default function App() {
                   />
                   <button
                     type="button"
+                    disabled={connecting}
                     className="hub-btn hub-btn--join"
                     onClick={() => {
                       const code = joinInput.trim().toUpperCase();
@@ -481,7 +493,7 @@ export default function App() {
                       });
                     }}
                   >
-                    Join
+                    {connecting ? '…' : 'Join'}
                   </button>
                 </div>
               </div>

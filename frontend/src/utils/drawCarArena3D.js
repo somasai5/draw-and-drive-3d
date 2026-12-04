@@ -1085,18 +1085,30 @@ export class DrawCarArena3D {
 
   _setupHarborBoats() {
     this.harborBoats = [];
-    const hullGeo = new THREE.BoxGeometry(3.2, 1.1, 8.5);
+    const hullGeo = new THREE.BoxGeometry(3.2, 1.1, 7.2);
+    const bowGeo = new THREE.ConeGeometry(1.65, 2.8, 4);
+    bowGeo.rotateY(Math.PI * 0.25);
+    bowGeo.rotateX(Math.PI * 0.5);
     const cabinGeo = new THREE.BoxGeometry(2.2, 1.3, 3.2);
+    const winGeo = new THREE.BoxGeometry(2.28, 0.45, 2.2);
+    const mastGeo = new THREE.CylinderGeometry(0.06, 0.08, 3.4, 6);
     const hullMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.7 });
     const cabMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.5 });
+    const winMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.15, metalness: 0.7 });
     for (let i = 0; i < 6; i++) {
       const grp = new THREE.Group();
       const hull = new THREE.Mesh(hullGeo, hullMat);
       hull.position.y = 0.45;
-      grp.add(hull);
+      const bow = new THREE.Mesh(bowGeo, hullMat);
+      bow.scale.set(1.2, 0.52, 1);
+      bow.position.set(0, 0.45, 4.9);
       const cab = new THREE.Mesh(cabinGeo, cabMat);
       cab.position.set(0, 1.5, -0.8);
-      grp.add(cab);
+      const win = new THREE.Mesh(winGeo, winMat);
+      win.position.set(0, 1.65, -0.5);
+      const mast = new THREE.Mesh(mastGeo, hullMat);
+      mast.position.set(0, 2.8, -1.2);
+      grp.add(hull, bow, cab, win, mast);
       const bx = i < 3 ? -80 + i * 55 : 65 + (i - 3) * 38;
       const bz = i < 3 ? -138 - i * 18 : -50 + (i - 3) * 45;
       grp.position.set(bx, 0.05, bz);
@@ -2103,6 +2115,7 @@ export class DrawCarArena3D {
       );
     }
 
+    let anySparkActive = false;
     for (let i = 0; i < SPARK_CAP; i++) {
       const sp = this.sparkData[i];
       if (sp.life <= 0) {
@@ -2112,6 +2125,7 @@ export class DrawCarArena3D {
         this.sparkMesh.setMatrixAt(i, this.dummy.matrix);
         continue;
       }
+      anySparkActive = true;
       sp.x += sp.vx * safeDt;
       sp.y += sp.vy * safeDt;
       sp.z += sp.vz * safeDt;
@@ -2123,7 +2137,7 @@ export class DrawCarArena3D {
       this.sparkMesh.setColorAt(i, this.tmpColor.set(sp.color));
     }
     this.sparkMesh.instanceMatrix.needsUpdate = true;
-    if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+    if (anySparkActive && this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
 
     this.buildGrid.visible = buildMode;
     if (buildMode && !photoMode) {
