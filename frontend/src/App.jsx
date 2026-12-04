@@ -317,7 +317,7 @@ export default function App() {
               DRAW &amp; <span className="hub-title-accent">DRIVE 3D</span>
             </h1>
             <p className="hub-subtitle">
-              Sketch any custom 3D vehicle, sculpt stunt cities with garages, loops, and jumps, and drive free-roam solo or online.
+              Sketch your 3D car. Draw your own roads. Drive &amp; walk together online.
             </p>
           </div>
 

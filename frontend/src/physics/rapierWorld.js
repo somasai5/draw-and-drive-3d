@@ -355,7 +355,8 @@ export class RapierVehicleWorld {
       const q = this.chassisBody.rotation();
       const fwdX = -2 * (q.x * q.z + q.w * q.y);
       const fwdZ = -(1 - 2 * (q.x * q.x + q.y * q.y));
-      this.chassisBody.applyImpulse({ x: fwdX * mass * 14 * dt, y: 0, z: fwdZ * mass * 14 * dt }, true);
+      const boostMult = this.carProfile?.carClass?.boostMult || 1;
+      this.chassisBody.applyImpulse({ x: fwdX * mass * 14 * boostMult * dt, y: 0, z: fwdZ * mass * 14 * boostMult * dt }, true);
     }
 
     this.vehicle.updateVehicle(dt);

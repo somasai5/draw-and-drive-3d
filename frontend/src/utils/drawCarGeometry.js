@@ -14,6 +14,13 @@ export const CAR_PAINTS = [
 ];
 
 // Default starter drawing (sleek coupe silhouette in normalized 0..1 pad coords)
+export const CAR_LIVERIES = [
+  { id: 'stripe', label: 'Stripe' },
+  { id: 'cyber', label: 'Cyber' },
+  { id: 'number', label: '#01' },
+  { id: 'none', label: 'Clean' },
+];
+
 export const STARTER_STROKES = {
   coupe: [
     { x: 0.16, y: 0.65 },
@@ -142,11 +149,23 @@ export function buildCarProfileFromStroke(rawPoints) {
     return { valid: false, reason: 'Draw a fuller body (not just a thin line)!' };
   }
 
-  // Derive game stats from drawn geometry!
+  // Derive game stats & Shape-to-Class archetype from drawn geometry!
   // Compact/sleek -> faster, Taller/larger -> heavier armor & ram power
   const massKg = Math.round(280 + area * 120);
   const topSpeed = Math.round(Math.max(115, Math.min(210, 215 - area * 16)));
   const armor = Math.round(Math.max(90, Math.min(280, 75 + area * 48)));
+
+  const aspect = h / w;
+  let carClass;
+  if (aspect < 0.36 || area < 2.5) {
+    carClass = { id: 'wedge', label: 'Aero Wedge', icon: '⚡', perk: '+20% Nitro Boost', boostMult: 1.2, smashMult: 1 };
+  } else if (area >= 3.65) {
+    carClass = { id: 'crusher', label: 'Heavy Crusher', icon: '🔨', perk: '2× Smash Score', boostMult: 1, smashMult: 2 };
+  } else if (area < 3.1) {
+    carClass = { id: 'buggy', label: 'Stunt Buggy', icon: '🌀', perk: '+10% Boost & Agile', boostMult: 1.1, smashMult: 1 };
+  } else {
+    carClass = { id: 'gt', label: 'Street GT', icon: '🏁', perk: '+5% Top Boost', boostMult: 1.05, smashMult: 1 };
+  }
 
   return {
     valid: true,
@@ -155,6 +174,8 @@ export function buildCarProfileFromStroke(rawPoints) {
     roofY: Number(scaledH.toFixed(2)),
     frontAxle: 0.98,
     rearAxle: -0.98,
+    liveryId: 'stripe',
+    carClass,
     stats: {
       massKg,
       topSpeed,
