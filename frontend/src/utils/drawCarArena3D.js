@@ -1157,24 +1157,39 @@ export class DrawCarArena3D {
       this.trafficCars.forEach((t) => { t.mesh.visible = false; });
       return;
     }
+    if (!this._tmpTrafficPos) {
+      this._tmpTrafficPos = new THREE.Vector3();
+      this._tmpTrafficTan = new THREE.Vector3();
+    }
     this.trafficCars.forEach((tc, idx) => {
       const road = roads[idx % roads.length];
       const pts = road.points;
+      if (pts.length >= 3 && !road._trafficCurve) {
+        road._trafficCurve = new THREE.CatmullRomCurve3(
+          pts.map((pt) => new THREE.Vector3(pt.x, pt.y || 0.16, pt.z)),
+          false,
+          'centripetal'
+        );
+      }
       tc.progress += tc.dir * dt * (9 / Math.max(12, pts.length * 4));
       if (tc.progress > 1) { tc.progress = 1; tc.dir = -1; }
       if (tc.progress < 0) { tc.progress = 0; tc.dir = 1; }
-      const f = tc.progress * (pts.length - 1);
-      const i0 = Math.min(pts.length - 2, Math.floor(f));
-      const t = f - i0;
-      const a = pts[i0];
-      const b = pts[i0 + 1];
-      const x = a.x + (b.x - a.x) * t;
-      const y = (a.y || 0.16) + ((b.y || 0.16) - (a.y || 0.16)) * t;
-      const z = a.z + (b.z - a.z) * t;
-      const yaw = Math.atan2(-(b.x - a.x) * tc.dir, -(b.z - a.z) * tc.dir);
-      tc.mesh.visible = true;
-      tc.mesh.position.set(x, y, z);
-      tc.mesh.rotation.y = yaw;
+      if (road._trafficCurve) {
+        road._trafficCurve.getPointAt(tc.progress, this._tmpTrafficPos);
+        road._trafficCurve.getTangentAt(tc.progress, this._tmpTrafficTan);
+        tc.mesh.visible = true;
+        tc.mesh.position.copy(this._tmpTrafficPos);
+        tc.mesh.rotation.y = Math.atan2(-this._tmpTrafficTan.x * tc.dir, -this._tmpTrafficTan.z * tc.dir);
+      } else {
+        const a = pts[0];
+        const b = pts[1];
+        const x = a.x + (b.x - a.x) * tc.progress;
+        const y = (a.y || 0.16) + ((b.y || 0.16) - (a.y || 0.16)) * tc.progress;
+        const z = a.z + (b.z - a.z) * tc.progress;
+        tc.mesh.visible = true;
+        tc.mesh.position.set(x, y, z);
+        tc.mesh.rotation.y = Math.atan2(-(b.x - a.x) * tc.dir, -(b.z - a.z) * tc.dir);
+      }
     });
   }
 

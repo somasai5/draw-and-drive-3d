@@ -981,6 +981,21 @@ export default function DrawCarPlayScreen({
             ctx.fill();
           }
 
+          // Uncollected Stunt Star dots on radar
+          for (const star of st.collectibles || []) {
+            if (star.collected) continue;
+            const sx = cx + (star.x - p.x) * scale;
+            const sz = cy + (star.z - p.z) * scale;
+            const distFromCenter = Math.hypot(sx - cx, sz - cy);
+            const maxR = cx - 6;
+            const px = distFromCenter > maxR ? cx + ((sx - cx) / distFromCenter) * maxR : sx;
+            const pz = distFromCenter > maxR ? cy + ((sz - cy) / distFromCenter) * maxR : sz;
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.arc(px, pz, 2.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
           // Opponent dot
           const ox = cx + ((oppRef.current.x || 0) - p.x) * scale;
           const oz = cy + ((oppRef.current.z || 0) - p.z) * scale;
@@ -1738,6 +1753,7 @@ export default function DrawCarPlayScreen({
             )}
 
             <div className="dc-builder-dock">
+              <div className="dc-builder-top">
               <div className="dc-builder-row">
                 {[
                   { id: 'roads', label: 'Roads' },
@@ -1823,23 +1839,6 @@ export default function DrawCarPlayScreen({
                   type="button"
                   className="dc-tool-btn"
                   onClick={() => {
-                    sounds.playClick();
-                    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'undo' });
-                    else {
-                      const popped = undoConstructPiece(stateRef.current);
-                      if (popped) {
-                        const { id, ...clean } = popped;
-                        redoStackRef.current.push(clean);
-                      }
-                    }
-                  }}
-                >
-                  Undo
-                </button>
-                <button
-                  type="button"
-                  className="dc-tool-btn"
-                  onClick={() => {
                     const nextPiece = redoStackRef.current.pop();
                     if (!nextPiece) {
                       showToast('Nothing to redo');
@@ -1874,6 +1873,25 @@ export default function DrawCarPlayScreen({
                 >
                   Dup
                 </button>
+              </div>
+              <div className="dc-builder-pinned">
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    sounds.playClick();
+                    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'undo' });
+                    else {
+                      const popped = undoConstructPiece(stateRef.current);
+                      if (popped) {
+                        const { id, ...clean } = popped;
+                        redoStackRef.current.push(clean);
+                      }
+                    }
+                  }}
+                >
+                  Undo
+                </button>
                 <button
                   type="button"
                   className={`dc-tool-btn ${confirmClear ? 'dc-tool-btn--danger' : ''}`}
@@ -1890,7 +1908,7 @@ export default function DrawCarPlayScreen({
                     showToast('City cleared');
                   }}
                 >
-                  {confirmClear ? 'Confirm Clear?' : 'Clear'}
+                  {confirmClear ? 'Confirm?' : 'Clear'}
                 </button>
                 <button
                   type="button"
@@ -1899,6 +1917,7 @@ export default function DrawCarPlayScreen({
                 >
                   ▶ Drive
                 </button>
+              </div>
               </div>
 
               {activeTab === 'blueprints' ? (

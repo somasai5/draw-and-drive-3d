@@ -515,9 +515,26 @@
   pointer-events: auto;
 }
 
+.dc-builder-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: calc(100vw - 40px);
+}
+
+.dc-builder-pinned {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .dc-builder-row {
   display: flex;
   flex-wrap: nowrap;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
   justify-content: safe center;
