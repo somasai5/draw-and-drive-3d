@@ -257,9 +257,16 @@
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px) and (orientation: portrait) {
   .drawcar-workspace {
     grid-template-columns: 1fr;
-    grid-template-rows: 1fr 1fr;
+    grid-template-rows: 1.15fr 0.85fr;
+  }
+}
+
+@media (max-width: 760px) and (orientation: landscape) {
+  .drawcar-workspace {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr;
   }
 }

@@ -432,7 +432,11 @@ export class DrawCarArena3D {
       smaaPass: this.smaaPass,
       composer: this.composer,
     });
-    Object.values(this.constructMats).forEach((m) => this.gfx.setupMaterial(m));
+    Object.values(this.constructMats).forEach((m) => {
+      m.userData.sharedMaterial = true;
+      this.gfx.setupMaterial(m);
+    });
+    if (this.ghostMat) this.ghostMat.userData.sharedMaterial = true;
     if (this.horizonRing?.material) this.gfx.setupMaterial(this.horizonRing.material);
     if (this.harborWater?.material) this.gfx.setupMaterial(this.harborWater.material);
     if (this.panelBGroup) this.gfx.setupObject(this.panelBGroup);
@@ -1293,7 +1297,7 @@ export class DrawCarArena3D {
   }
 
   _setupSkidPool() {
-    const geo = new THREE.PlaneGeometry(0.32, 1.05);
+    const geo = new THREE.PlaneGeometry(0.34, 1.5);
     geo.rotateX(-Math.PI * 0.5);
     const mat = new THREE.MeshBasicMaterial({
       color: '#090d16',

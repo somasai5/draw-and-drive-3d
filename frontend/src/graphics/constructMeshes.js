@@ -4,9 +4,12 @@ export function disposeObject3D(obj) {
   if (!obj) return;
   obj.traverse((child) => {
     if (child.geometry) child.geometry.dispose();
+    const disposeMat = (m) => {
+      if (m && !m.userData?.sharedMaterial) m.dispose();
+    };
     if (child.material && !child.userData?.sharedMaterial) {
-      if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
-      else child.material.dispose();
+      if (Array.isArray(child.material)) child.material.forEach(disposeMat);
+      else disposeMat(child.material);
     }
   });
 }
