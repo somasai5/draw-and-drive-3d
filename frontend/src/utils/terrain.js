@@ -56,12 +56,46 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+const MAX_SCULPT_STAMPS = 64;
+const sculptStamps = [];
+
+export function addTerrainSculpt(x, z, delta = 2.5, radius = 20) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const stamp = {
+    x: Math.max(-900, Math.min(900, Number(x))),
+    z: Math.max(-900, Math.min(900, Number(z))),
+    delta: Math.max(-12, Math.min(12, Number(delta) || 0)),
+    radius: Math.max(6, Math.min(60, Number(radius) || 20)),
+  };
+  sculptStamps.push(stamp);
+  if (sculptStamps.length > MAX_SCULPT_STAMPS) sculptStamps.shift();
+  return stamp;
+}
+
+export function clearTerrainSculpts() {
+  sculptStamps.length = 0;
+}
+
+export function getTerrainSculpts() {
+  return sculptStamps.map((s) => ({ ...s }));
+}
+
 export function getTerrainHeightAt(x, z) {
   const dist = Math.hypot(x, z);
-  if (dist <= FLAT_BASIN_RADIUS) return 0;
-
-  const blend = smoothstep(FLAT_BASIN_RADIUS, FLAT_BASIN_RADIUS + 260, dist);
-  const hills = fbm(x * 0.0032 + 11.4, z * 0.0032 - 7.1, 4) * 34;
-  const ridges = ridgedNoise(x * 0.0022 - 3.7, z * 0.0022 + 5.2, 3) * 78;
-  return blend * (hills + ridges * smoothstep(FLAT_BASIN_RADIUS + 60, FLAT_BASIN_RADIUS + 420, dist));
+  let base = 0;
+  if (dist > FLAT_BASIN_RADIUS) {
+    const blend = smoothstep(FLAT_BASIN_RADIUS, FLAT_BASIN_RADIUS + 260, dist);
+    const hills = fbm(x * 0.0032 + 11.4, z * 0.0032 - 7.1, 4) * 34;
+    const ridges = ridgedNoise(x * 0.0022 - 3.7, z * 0.0022 + 5.2, 3) * 78;
+    base = blend * (hills + ridges * smoothstep(FLAT_BASIN_RADIUS + 60, FLAT_BASIN_RADIUS + 420, dist));
+  }
+  for (let i = 0; i < sculptStamps.length; i++) {
+    const s = sculptStamps[i];
+    const d = Math.hypot(x - s.x, z - s.z);
+    if (d < s.radius) {
+      const t = 1 - d / s.radius;
+      base += s.delta * (t * t * (3 - 2 * t));
+    }
+  }
+  return Math.max(-8, base);
 }

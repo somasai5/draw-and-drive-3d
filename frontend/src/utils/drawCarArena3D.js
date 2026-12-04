@@ -896,6 +896,16 @@ export class DrawCarArena3D {
     this.colorblindMode = Boolean(enabled);
   }
 
+  refreshTerrainGeometry() {
+    if (!this.horizonRing?.geometry) return;
+    const pos = this.horizonRing.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      pos.setY(i, getTerrainHeightAt(pos.getX(i), pos.getZ(i)));
+    }
+    pos.needsUpdate = true;
+    this.horizonRing.geometry.computeVertexNormals();
+  }
+
   setReduceMotion(enabled) {
     this.reduceMotion = Boolean(enabled);
     if (this.reduceMotion) {

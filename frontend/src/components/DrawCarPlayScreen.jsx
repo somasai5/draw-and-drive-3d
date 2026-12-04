@@ -33,7 +33,7 @@ import {
 } from '../utils/drawCarCityPresets';
 import { DrawCarArena3D } from '../utils/drawCarArena3D';
 import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
-import { getTerrainHeightAt } from '../utils/terrain';
+import { addTerrainSculpt, getTerrainHeightAt } from '../utils/terrain';
 import { sounds } from '../utils/audio';
 import {
   formatKeyLabel,
@@ -64,6 +64,8 @@ const TOOL_TABS = {
     { id: 'streetlight', label: 'STREETLIGHT', icon: '💡' },
     { id: 'grandstand', label: 'GRANDSTAND', icon: '🏟' },
     { id: 'paddock', label: 'PADDOCK TENT', icon: '⛺' },
+    { id: 'sculpt_up', label: 'RAISE LAND', icon: '⛰️' },
+    { id: 'sculpt_down', label: 'LOWER LAND', icon: '🕳️' },
   ],
   stunts: [
     { id: 'megaramp', label: 'MEGA RAMP', icon: '🚀' },
@@ -93,6 +95,8 @@ const TOOL_HINTS = {
   plaza: '🏛 Tap anywhere to place a City Plaza',
   park: '🌲 Tap anywhere to place a Pine Nature Park',
   fountain: '⛲ Tap anywhere to place a Water Fountain Plaza',
+  sculpt_up: '⛰️ Tap terrain to raise a smooth hill mound',
+  sculpt_down: '🕳️ Tap terrain to carve a smooth basin/valley',
   streetlight: '💡 Tap anywhere to place a City Streetlight',
   grandstand: '🏟 Tap anywhere to place a Stadium Grandstand',
   paddock: '⛺ Tap anywhere to place a Racing Paddock Tent Cluster',
@@ -202,6 +206,7 @@ export default function DrawCarPlayScreen({
   const [showCommunity, setShowCommunity] = useState(false);
   const [communityTracks, setCommunityTracks] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [physicsLoading, setPhysicsLoading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [perfStats, setPerfStats] = useState({
     fps: 60,
@@ -875,6 +880,7 @@ export default function DrawCarPlayScreen({
   useEffect(() => {
     if (buildMode || rapierRef.current) return undefined;
     let cancelled = false;
+    setPhysicsLoading(true);
     import('../physics/rapierWorld')
       .then(async ({ initRapier, RapierVehicleWorld }) => {
         await initRapier();
@@ -883,7 +889,10 @@ export default function DrawCarPlayScreen({
         rw.syncConstructs(stateRef.current.constructs);
         rapierRef.current = rw;
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setPhysicsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -983,6 +992,15 @@ export default function DrawCarPlayScreen({
       return;
     }
 
+    if (tool === 'sculpt_up' || tool === 'sculpt_down') {
+      const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
+      addTerrainSculpt(pt.x, pt.z, delta, 20);
+      arenaRef.current?.refreshTerrainGeometry();
+      sounds.playClick();
+      showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
+      return;
+    }
+
     if (tool === 'road') {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       drawingRef.current = true;
@@ -1049,6 +1067,15 @@ export default function DrawCarPlayScreen({
 
     const tool = buildToolRef.current;
     if (tool === 'erase' || tool === 'pan' || tool === 'pick') return;
+    if (tool === 'sculpt_up' || tool === 'sculpt_down') {
+      const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
+      addTerrainSculpt(pt.x, pt.z, delta, 20);
+      arenaRef.current?.refreshTerrainGeometry();
+      sounds.playClick();
+      showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
+      return;
+    }
+
     if (tool === 'road') {
       if (!drawingRef.current) return;
       const pts = drawPtsRef.current;
@@ -1369,6 +1396,11 @@ export default function DrawCarPlayScreen({
         </header>
 
         {toast && <div className="dc-toast">{toast}</div>}
+        {physicsLoading && !buildMode && !cleanHud && (
+          <div className="dc-toast" style={{ top: 64, background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
+            ⚡ Loading 3D Physics…
+          </div>
+        )}
         {showTutorial && !cleanHud && (
           <div
             className="dc-toast"
@@ -1566,6 +1598,28 @@ export default function DrawCarPlayScreen({
                   }}
                 >
                   Redo
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  title="Duplicate last placed piece"
+                  onClick={() => {
+                    const constructs = stateRef.current.constructs || [];
+                    const last = [...constructs].reverse().find((c) => c.type !== 'road');
+                    if (!last) {
+                      showToast('Place a piece first to duplicate');
+                      return;
+                    }
+                    const { id, vx, vy, vz, hit, ...rest } = last;
+                    const step = gridSizeRef.current || 4;
+                    const dup = { ...rest, x: (rest.x || 0) + step * 2, z: (rest.z || 0) + step * 2 };
+                    sounds.playClick();
+                    if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'add', piece: dup });
+                    else addConstructPiece(stateRef.current, dup);
+                    showToast(`Duplicated ${dup.type}`);
+                  }}
+                >
+                  Dup
                 </button>
                 <button
                   type="button"
