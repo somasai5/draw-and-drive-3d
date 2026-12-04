@@ -755,6 +755,44 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
     }
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'cone') {
+    for (const [cx, cz] of [[-0.55, 0], [0.55, 0], [0, 0.7]]) {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.55), mats.amber);
+      base.position.set(cx, 0.04, cz);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.78, 8), mats.amber);
+      cone.position.set(cx, 0.43, cz);
+      cone.castShadow = true;
+      grp.add(base, cone);
+    }
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'hydrant') {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 1.05, 10), mats.amber);
+    body.position.y = 0.52;
+    body.castShadow = true;
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.25, 8, 8), mats.steel);
+    cap.position.y = 1.08;
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.72, 6), mats.steel);
+    nozzle.rotation.z = Math.PI * 0.5;
+    nozzle.position.y = 0.72;
+    grp.add(body, cap, nozzle);
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'glassgate') {
+    for (const px of [-3.6, 3.6]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.45, 5.2, 0.45), mats.steel);
+      post.position.set(px, 2.6, 0);
+      post.castShadow = true;
+      grp.add(post);
+    }
+    const header = new THREE.Mesh(new THREE.BoxGeometry(7.7, 0.45, 0.45), mats.steel);
+    header.position.y = 5.2;
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.4, 0.14), mats.cyanStrip);
+    pane.position.y = 2.6;
+    pane.name = 'glassPane';
+    grp.add(header, pane);
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'road' && Array.isArray(c.points) && c.points.length >= 2) {
     const w = c.width || 5.8;
     const hw = w * 0.5;

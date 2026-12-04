@@ -1492,10 +1492,14 @@ export class DrawCarArena3D {
         this.constructGroup.add(mesh);
         this.renderedIds.set(c.id, mesh);
       }
-      if (c.type === 'crate' && c.hit) {
+      if ((c.type === 'crate' || c.type === 'cone' || c.type === 'hydrant') && c.hit) {
         mesh.position.set(c.x, c.y || 0, c.z);
         mesh.rotation.x += 0.14;
         mesh.rotation.z += 0.1;
+      }
+      if (c.type === 'glassgate' && c.hit) {
+        const pane = mesh.getObjectByName('glassPane');
+        if (pane) pane.visible = false;
       }
       if (c.type === 'billboard' && c.hit) {
         mesh.rotation.x = Math.min(Math.PI * 0.45, mesh.rotation.x + 0.12);

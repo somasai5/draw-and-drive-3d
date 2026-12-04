@@ -5,7 +5,7 @@ const ALLOWED_TYPES = new Set([
   'road', 'ramp', 'megaramp', 'bridge', 'boost', 'jumppad', 'sweeper', 'loop', 'tunnel',
   'skyscraper', 'tower', 'helipad', 'garage', 'evstation', 'house', 'billboard',
   'plaza', 'park', 'fountain', 'streetlight',
-  'ring', 'crate', 'barrier', 'startline', 'checkpoint', 'grandstand', 'paddock',
+  'ring', 'crate', 'cone', 'hydrant', 'glassgate', 'barrier', 'startline', 'checkpoint', 'grandstand', 'paddock',
 ]);
 
 function finiteNum(val, fallback = 0, min = -2000, max = 2000) {

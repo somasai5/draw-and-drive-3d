@@ -113,7 +113,7 @@ export function addConstructPiece(state, piece) {
     nextPieceId = assignedId + 1;
   }
   const item = { ...piece, id: assignedId };
-  if (item.type === 'crate') {
+  if (item.type === 'crate' || item.type === 'cone' || item.type === 'hydrant') {
     item.hit = false;
     item.vx = 0;
     item.vy = 0;
@@ -154,6 +154,9 @@ export function getPieceFootprint(piece) {
   if (type === 'sweeper') return { hw: 4.8, hd: 4.8, h: 2.4, base };
   if (type === 'barrier') return { hw: 2.2, hd: 0.6, h: 1.0, base };
   if (type === 'crate') return { hw: 1.5, hd: 1.5, h: 2.2, base };
+  if (type === 'cone') return { hw: 1.2, hd: 1.2, h: 0.9, base };
+  if (type === 'hydrant') return { hw: 0.6, hd: 0.6, h: 1.3, base };
+  if (type === 'glassgate') return { hw: 4.0, hd: 0.6, h: 5.5, base };
   if (type === 'streetlight') return { hw: 0.7, hd: 0.7, h: 7.5, base };
   if (type === 'ring') return { hw: 4.0, hd: 1.2, h: 8.0, base };
   if (type === 'startline' || type === 'checkpoint') return { hw: 4.5, hd: 1.0, h: 6.5, base };
@@ -826,15 +829,24 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
         state.lastStuntLabel = 'SKY RING +500';
         events.push({ type: 'ring_bonus' });
       }
-    } else if (c.type === 'crate') {
-      if (!c.hit && Math.hypot(r.x - c.x, r.z - c.z) < 3.0 && Math.abs(r.y - (c.y || 0)) < 2.2) {
+    } else if (c.type === 'glassgate' && !c.hit) {
+      if (r.speed > 7 && Math.hypot(r.x - c.x, r.z - c.z) < 4.0 && Math.abs(r.y - (c.y || 0)) < 4.5) {
+        c.hit = true;
+        state.stuntScore += 200;
+        state.lastStuntLabel = '💎 GLASS SHATTER +200';
+        events.push({ type: 'smash_bonus' });
+      }
+    } else if (c.type === 'crate' || c.type === 'cone' || c.type === 'hydrant') {
+      const hitDist = c.type === 'crate' ? 3.0 : 2.4;
+      if (!c.hit && Math.hypot(r.x - c.x, r.z - c.z) < hitDist && Math.abs(r.y - (c.y || 0)) < 2.2) {
         c.hit = true;
         const sideJitter = ((c.id || 1) % 5 - 2) * 1.1;
         c.vx = r.vx * 1.25 + sideJitter;
         c.vy = 9 + Math.min(12, r.speed * 0.45);
         c.vz = r.vz * 1.25 - sideJitter;
-        state.stuntScore += 150;
-        state.lastStuntLabel = 'SMASH +150';
+        const pts = c.type === 'crate' ? 150 : c.type === 'hydrant' ? 100 : 75;
+        state.stuntScore += pts;
+        state.lastStuntLabel = c.type === 'hydrant' ? '💦 HYDRANT +100' : c.type === 'cone' ? '🚧 CONES +75' : 'SMASH +150';
         events.push({ type: 'smash_bonus' });
       } else if (c.hit && (c.y > 0 || c.vy > 0)) {
         c.x += c.vx * safeDt;

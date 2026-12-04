@@ -260,4 +260,30 @@ describe('drawCarModes', () => {
     const surf = sampleSurfaceAt(state.constructs, -40, -4, 6);
     assert.equal(surf.y, 5.2);
   });
+
+  it('smashes Traffic Cones (+75), Fire Hydrant (+100), and Glass Gate (+200)', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    addConstructPiece(state, { type: 'cone', x: 0, y: 0, z: 0 });
+    addConstructPiece(state, { type: 'hydrant', x: 20, y: 0, z: 0 });
+    addConstructPiece(state, { type: 'glassgate', x: 40, y: 0, z: 0 });
+
+    state.player.x = 0;
+    state.player.z = 0;
+    state.player.vz = -12;
+    stepAsphaltWorld(state, { forward: true }, 1 / 60);
+    assert.equal(state.stuntScore, 75);
+
+    state.player.x = 20;
+    state.player.z = 0;
+    state.player.vz = -12;
+    stepAsphaltWorld(state, { forward: true }, 1 / 60);
+    assert.equal(state.stuntScore, 175);
+
+    state.player.x = 40;
+    state.player.z = 0;
+    state.player.vz = -12;
+    stepAsphaltWorld(state, { forward: true }, 1 / 60);
+    assert.equal(state.stuntScore, 375);
+  });
 });
