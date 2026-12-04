@@ -24,6 +24,8 @@ import {
 import SettingsPopover from './SettingsPopover';
 import HelpModal from './HelpModal';
 import CommunityModal from './CommunityModal';
+import PauseModal from './PauseModal';
+import { triggerHaptic } from '../utils/roomLinks';
 import { SIM_CONFIG } from '../config/gameConfig';
 import { detectDefaultQualityTier } from '../graphics/GraphicsManager';
 import { sanitizePieceList } from '../utils/pieceSanitizer';
@@ -222,6 +224,9 @@ export default function DrawCarPlayScreen({
   const [showCommunity, setShowCommunity] = useState(false);
   const [communityTracks, setCommunityTracks] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const [muted, setMuted] = useState(() => sounds.isMuted());
   const [physicsLoading, setPhysicsLoading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [perfStats, setPerfStats] = useState({
@@ -480,6 +485,7 @@ export default function DrawCarPlayScreen({
 
   useEffect(() => { gridSizeRef.current = gridSize; }, [gridSize]);
   useEffect(() => { showGhostRef.current = showGhost; }, [showGhost]);
+  useEffect(() => { pausedRef.current = paused; }, [paused]);
 
   useEffect(() => {
     if (!rebindingAction) return undefined;
@@ -553,9 +559,9 @@ export default function DrawCarPlayScreen({
           st.constructs = st.constructs.filter((c) => c.id !== msg.id);
         }
       } else if (msg.type === 'PARTNER_DISCONNECTED') {
-        showToast(msg.message || 'Partner disconnected — waiting for reconnect…');
+        showToast(msg.message || 'Player disconnected — waiting for reconnect…');
       } else if (msg.type === 'PARTNER_RECONNECTED') {
-        showToast('Partner reconnected!');
+        showToast('Player reconnected!');
       }
     };
     return () => {
@@ -586,6 +592,11 @@ export default function DrawCarPlayScreen({
 
     const loop = (now) => {
       rafId = requestAnimationFrame(loop);
+      if (document.hidden || pausedRef.current) {
+        lastTime = now;
+        sounds.stopCarAudio();
+        return;
+      }
       const rawDt = Math.min(SIM_CONFIG.maxFrameDt, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
       const st = stateRef.current;
@@ -694,10 +705,12 @@ export default function DrawCarPlayScreen({
           }
           if (stepCollectibles(st) > 0) {
             sounds.playLockIn();
+            triggerHaptic(18);
           }
           for (const ev of events) {
             if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
               sounds.playLockIn();
+              triggerHaptic(ev.type === 'lap_complete' ? [20, 40, 30] : 14);
               if (ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete') {
                 const prevMult = comboRef.current.mult;
                 comboRef.current.mult = Math.min(5, prevMult + 1);
@@ -1365,11 +1378,21 @@ export default function DrawCarPlayScreen({
                   )}
                   <button
                     type="button"
+                    aria-label="Settings and environment controls"
                     className={`dc-nav-btn dc-nav-btn--icon ${showSettings ? 'dc-nav-btn--active' : ''}`}
                     title="Settings & Controls"
                     onClick={() => { sounds.playClick(); setShowSettings((s) => !s); }}
                   >
                     ⚙
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Pause menu"
+                    className={`dc-nav-btn dc-nav-btn--icon ${paused ? 'dc-nav-btn--active' : ''}`}
+                    title="Pause"
+                    onClick={() => { sounds.playClick(); setPaused((p) => !p); }}
+                  >
+                    ⏸
                   </button>
                   <button
                     type="button"
@@ -1433,7 +1456,7 @@ export default function DrawCarPlayScreen({
           )}
         </header>
 
-        {toast && <div className="dc-toast">{toast}</div>}
+        {toast && <div role="status" aria-live="polite" className="dc-toast">{toast}</div>}
         {physicsLoading && !buildMode && !cleanHud && (
           <div className="dc-toast" style={{ top: 64, background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
             ⚡ Loading 3D Physics…
@@ -1994,6 +2017,18 @@ export default function DrawCarPlayScreen({
             rebindingAction={rebindingAction}
             setRebindingAction={setRebindingAction}
             onClose={() => setShowHelp(false)}
+          />
+        )}
+        {paused && (
+          <PauseModal
+            muted={muted}
+            onToggleMute={() => setMuted(sounds.toggleMute())}
+            onOpenHelp={() => setShowHelp(true)}
+            onResume={() => setPaused(false)}
+            onExit={() => {
+              setPaused(false);
+              onBackToHub?.();
+            }}
           />
         )}
       </div>

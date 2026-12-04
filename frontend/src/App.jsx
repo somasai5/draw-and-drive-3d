@@ -19,7 +19,7 @@ export default function App() {
     return (params.get('room') || '').toUpperCase().slice(0, 8);
   });
   const [copiedMsg, setCopiedMsg] = useState('');
-  const [opponentName, setOpponentName] = useState('🤖 CYBER BOT');
+  const [opponentName, setOpponentName] = useState('CYBER BOT');
   const [isOnline, setIsOnline] = useState(false);
   const [isHost, setIsHost] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
@@ -76,7 +76,7 @@ export default function App() {
             token: msg.token || sessionRef.current.token,
           };
           reconnectAttemptRef.current = 0;
-          setOpponentName(msg.opponentName || 'Partner');
+          setOpponentName(msg.opponentName || 'Rival');
           setIsHost(Boolean(msg.isHost));
           setIsOnline(true);
           setStatusMsg('');
@@ -86,7 +86,7 @@ export default function App() {
           setIsOnline(true);
           setStatusMsg('');
         } else if (msg.type === 'PARTNER_DISCONNECTED') {
-          setStatusMsg(msg.message || 'Partner disconnected — waiting for reconnect…');
+          setStatusMsg(msg.message || 'Player disconnected — waiting for reconnect…');
           packetListenerRef.current?.(msg);
         } else if (msg.type === 'PARTNER_RECONNECTED') {
           setStatusMsg('');
@@ -96,7 +96,7 @@ export default function App() {
         } else if (msg.type === 'ROOM_DISBANDED') {
           sessionRef.current = { code: '', token: '' };
           intentionalCloseRef.current = true;
-          setStatusMsg(msg.message || 'Partner left the room.');
+          setStatusMsg(msg.message || 'Other player left the room.');
           setIsOnline(false);
           setMode('menu');
         } else {
@@ -169,8 +169,10 @@ export default function App() {
       minHeight: '100dvh',
       display: 'grid',
       placeItems: 'center',
-      padding: 20,
+      padding: 'max(16px, env(safe-area-inset-top, 16px)) max(16px, env(safe-area-inset-right, 16px)) max(16px, env(safe-area-inset-bottom, 16px)) max(16px, env(safe-area-inset-left, 16px))',
+      overscrollBehavior: 'none',
       background: 'radial-gradient(circle at top, #0f172a 0%, #040711 70%)',
+      boxSizing: 'border-box',
     }}>
       <div style={{
         width: '100%',
@@ -224,13 +226,13 @@ export default function App() {
                   🔗 Copy Invite Link
                 </button>
               </div>
-              {copiedMsg && <div style={{ marginTop: 6, fontSize: '0.76rem', color: '#34d399', fontWeight: 700 }}>{copiedMsg}</div>}
-              <div style={{ marginTop: 8, fontSize: '0.74rem', color: '#94a3b8' }}>Waiting for your friend to join…</div>
+              {copiedMsg && <div role="status" aria-live="polite" style={{ marginTop: 6, fontSize: '0.76rem', color: '#34d399', fontWeight: 700 }}>{copiedMsg}</div>}
+              <div style={{ marginTop: 8, fontSize: '0.74rem', color: '#cbd5e1' }}>Waiting for another player to join…</div>
             </div>
             <button
               type="button"
               onClick={leaveRoom}
-              style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: '#e2e8f0', cursor: 'pointer' }}
+              style={{ minHeight: 44, padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: '#e2e8f0', cursor: 'pointer', fontWeight: 600 }}
             >
               Cancel
             </button>
@@ -238,37 +240,39 @@ export default function App() {
         ) : (
           <>
             <input
+              aria-label="Your driver name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={18}
               placeholder="Your driver name"
-              style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.18)', background: '#090d1a', color: '#f8fafc' }}
+              style={{ minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.22)', background: '#090d1a', color: '#f8fafc', fontSize: '0.92rem' }}
             />
             <button
               type="button"
               onClick={() => {
                 setIsOnline(false);
                 setIsHost(true);
-                setOpponentName('🤖 CYBER BOT');
+                setOpponentName('CYBER BOT');
                 setMode('play');
               }}
-              style={{ padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#10b981,#059669)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}
+              style={{ minHeight: 46, padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#10b981,#059669)', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '0.92rem' }}
             >
-              🚀 Play Solo + Bot Rival
+              Play Solo + Bot Rival
             </button>
             <button
               type="button"
               onClick={() => connectWs((ws) => ws.send(JSON.stringify({ type: 'CREATE_ROOM', name })))}
-              style={{ padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#0ea5e9,#2563eb)', color: '#fff', fontWeight: 800, cursor: 'pointer' }}
+              style={{ minHeight: 46, padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#0ea5e9,#2563eb)', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '0.92rem' }}
             >
-              🌐 Create 2-Player Room
+              Create Online Room
             </button>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
+                aria-label="Room code"
                 value={joinInput}
                 onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
                 placeholder="ROOM CODE"
-                style={{ flex: 1, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.18)', background: '#090d1a', color: '#f8fafc' }}
+                style={{ flex: 1, minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.22)', background: '#090d1a', color: '#f8fafc', fontSize: '0.92rem' }}
               />
               <button
                 type="button"
@@ -277,12 +281,12 @@ export default function App() {
                   sessionRef.current = { code, token: '' };
                   ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
                 })}
-                style={{ padding: '10px 16px', borderRadius: 10, border: '1px solid rgba(56,189,248,0.5)', background: 'rgba(56,189,248,0.18)', color: '#38bdf8', fontWeight: 800, cursor: 'pointer' }}
+                style={{ minHeight: 44, minWidth: 72, padding: '10px 16px', borderRadius: 10, border: '1px solid rgba(56,189,248,0.55)', background: 'rgba(56,189,248,0.18)', color: '#7dd3fc', fontWeight: 800, cursor: 'pointer' }}
               >
                 Join
               </button>
             </div>
-            {statusMsg && <div style={{ color: '#fb7185', fontSize: '0.82rem' }}>{statusMsg}</div>}
+            {statusMsg && <div role="status" aria-live="polite" style={{ color: '#fda4af', fontSize: '0.84rem', fontWeight: 600 }}>{statusMsg}</div>}
           </>
         )}
       </div>

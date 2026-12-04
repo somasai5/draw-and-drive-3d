@@ -250,10 +250,13 @@ export default function DrawCarScreen({
               <button
                 key={p.id}
                 type="button"
+                aria-label={`Select ${p.label || p.id} paint`}
+                aria-pressed={paintId === p.id}
                 className={`drawcar-paint ${paintId === p.id ? 'is-selected' : ''}`}
                 style={{ background: p.hex }}
                 onClick={() => {
                   sounds.playClick();
+                  triggerHaptic(8);
                   setPaintId(p.id);
                 }}
               />
@@ -277,7 +280,7 @@ export default function DrawCarScreen({
             onPointerCancel={onPadUp}
           />
           {errorMsg && (
-            <div className="drawcar-stats-chip" style={{ borderColor: '#ef4444', color: '#fecaca' }}>
+            <div role="status" aria-live="polite" className="drawcar-stats-chip" style={{ borderColor: '#ef4444', color: '#fecaca' }}>
               {errorMsg}
             </div>
           )}
