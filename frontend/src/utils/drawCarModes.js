@@ -517,6 +517,32 @@ export function sampleSurfaceAt(constructs, x, z, currentY = 0) {
     }
   }
 
+  // Static Drivable Harbor Suspension Bridge (x = -20, z = -118..-342) & Skyline Island (z = -440..-340)
+  if (Math.abs(x - (-20)) <= 7.0 && z <= -118 && z >= -342) {
+    let by = 14.0;
+    let bpitch = 0;
+    if (z > -158) {
+      const t = (-118 - z) / 40;
+      by = 0.25 + t * 13.75;
+      bpitch = Math.atan2(13.75, 40);
+    } else if (z < -302) {
+      const t = (z - (-342)) / 40;
+      by = 0.25 + t * 13.75;
+      bpitch = -Math.atan2(13.75, 40);
+    }
+    if (by <= currentY + 1.5 && by >= bestY) {
+      bestY = by;
+      bestPitch = bpitch;
+      onRamp = bpitch !== 0;
+    }
+  } else if (x >= -110 && x <= 70 && z <= -340 && z >= -440) {
+    if (0.35 <= currentY + 1.5 && 0.35 >= bestY) {
+      bestY = 0.35;
+      bestPitch = 0;
+      onRamp = false;
+    }
+  }
+
   return { y: bestY, pitch: bestPitch, onRamp };
 }
 

@@ -21,6 +21,7 @@ export class RapierVehicleWorld {
 
     this.groundBody = null;
     this.rebuildTerrainCollider();
+    this._buildStaticWorldColliders();
 
     // Kinematic opponent car collider for real car-vs-car collisions
     this.oppBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(6, -50, 0));
@@ -62,6 +63,44 @@ export class RapierVehicleWorld {
     this.world.createCollider(
       RAPIER.ColliderDesc.trimesh(verts, new Uint32Array(indices)).setFriction(1.0).setRestitution(0.05),
       this.groundBody
+    );
+  }
+
+  _buildStaticWorldColliders() {
+    // Drivable North-South Harbor Suspension Bridge (x = -20, z = -118..-342) + Skyline Island
+    const bridgeBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    // Main elevated bridge deck (y = 14.0 top)
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(7, 1.1, 72).setTranslation(-20, 12.9, -230).setFriction(1.0),
+      bridgeBody
+    );
+    // Bridge side guardrails
+    for (const rx of [-26.8, -13.2]) {
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(0.25, 0.7, 72).setTranslation(rx, 14.5, -230),
+        bridgeBody
+      );
+    }
+    // South approach ramp (z -118 -> -158 rising 0.25 -> 14.0)
+    const southVerts = new Float32Array([
+      -27, 0.25, -118, -13, 0.25, -118,
+      -27, 0, -158, -13, 0, -158,
+      -27, 14.0, -158, -13, 14.0, -158,
+    ]);
+    const southCol = RAPIER.ColliderDesc.convexHull(southVerts);
+    if (southCol) this.world.createCollider(southCol.setFriction(1.0), bridgeBody);
+    // North island ramp (z -302 -> -342 descending 14.0 -> 0.25)
+    const northVerts = new Float32Array([
+      -27, 0.25, -342, -13, 0.25, -342,
+      -27, 0, -302, -13, 0, -302,
+      -27, 14.0, -302, -13, 14.0, -302,
+    ]);
+    const northCol = RAPIER.ColliderDesc.convexHull(northVerts);
+    if (northCol) this.world.createCollider(northCol.setFriction(1.0), bridgeBody);
+    // Skyline Island plaza deck (x = -110..70, z = -440..-340, top y = 0.35)
+    this.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(90, 0.7, 50).setTranslation(-20, -0.35, -390).setFriction(1.0),
+      bridgeBody
     );
   }
 
@@ -362,8 +401,8 @@ export class RapierVehicleWorld {
     this.world.step();
 
     const pos = this.chassisBody.translation();
-    // Apply water resistance when driving in the harbor bay
-    if ((pos.z < -122 || pos.x > 34) && pos.y < 0.8) {
+    // Apply water resistance when driving in the harbor bay (excluding bridge & Skyline Island)
+    if (((pos.z < -122 && pos.z > -338) || pos.x > 136) && pos.y < 0.8) {
       const lv = this.chassisBody.linvel();
       const damp = Math.exp(-2.4 * dt);
       this.chassisBody.setLinvel({ x: lv.x * damp, y: lv.y, z: lv.z * damp }, true);

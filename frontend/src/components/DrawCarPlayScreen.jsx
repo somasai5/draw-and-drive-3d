@@ -695,6 +695,9 @@ export default function DrawCarPlayScreen({
 
       if (photoModeRef.current || ferrisRideRef.current) {
         sounds.stopCarAudio();
+        if (ferrisRideRef.current) {
+          sounds.updateAltitudeWind(arena.getFerrisCabinAltitude?.(ferrisCabinRef.current) ?? 4);
+        }
       } else if (buildModeRef.current) {
         sounds.stopCarAudio();
         const fk = flyKeysRef.current;

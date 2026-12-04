@@ -81,9 +81,11 @@ export function getTerrainSculpts() {
 }
 
 export function getTerrainHeightAt(x, z) {
+  // Keep harbor bay & Skyline Island basin flat so mountains never poke through water or island plaza
+  const inHarborCorridor = z < -118 && z > -460 && x > -135 && x < 95;
   const dist = Math.hypot(x, z);
   let base = 0;
-  if (dist > FLAT_BASIN_RADIUS) {
+  if (!inHarborCorridor && dist > FLAT_BASIN_RADIUS) {
     const blend = smoothstep(FLAT_BASIN_RADIUS, FLAT_BASIN_RADIUS + 260, dist);
     const hills = fbm(x * 0.0032 + 11.4, z * 0.0032 - 7.1, 4) * 34;
     const ridges = ridgedNoise(x * 0.0022 - 3.7, z * 0.0022 + 5.2, 3) * 78;

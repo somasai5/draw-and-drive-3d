@@ -1323,6 +1323,16 @@ class SoundSystem {
     } catch (e) {}
   }
 
+  updateAltitudeWind(altitude = 0) {
+    if (!this._windGain || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const t = this.ctx.currentTime;
+      const ratio = Math.max(0, Math.min(1, (altitude - 10) / 24));
+      this._windFilter?.frequency.setTargetAtTime(280 + ratio * 420, t, 0.12);
+      this._windGain.gain.setTargetAtTime(ratio * 0.028 * this.volume, t, 0.12);
+    } catch (e) {}
+  }
+
   stopCarAudio() {
     if (this._engGain && this.ctx) {
       try {

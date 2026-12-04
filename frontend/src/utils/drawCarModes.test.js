@@ -315,4 +315,17 @@ describe('drawCarModes', () => {
     const launch = evs.find((e) => e.type === 'ramp_launch');
     assert.equal(launch?.vy, 18.5);
   });
+
+  it('supports driving across the Harbor Suspension Bridge onto Skyline Island', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    const rampSurf = sampleSurfaceAt(state.constructs, -20, -138, 10);
+    assert.ok(rampSurf.onRamp && rampSurf.y > 6.5 && rampSurf.y < 7.8);
+
+    const spanSurf = sampleSurfaceAt(state.constructs, -20, -230, 15);
+    assert.equal(spanSurf.y, 14);
+
+    const islandSurf = sampleSurfaceAt(state.constructs, -20, -390, 2);
+    assert.equal(islandSurf.y, 0.35);
+  });
 });

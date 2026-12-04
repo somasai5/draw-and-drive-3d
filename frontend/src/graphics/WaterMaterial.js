@@ -41,13 +41,13 @@ export function createWaterNormalTexture(size = 256) {
 export function createHarborWaterMaterial(normalMap) {
   const mat = new THREE.MeshPhysicalMaterial({
     color: '#0b465c',
-    roughness: 0.12,
-    metalness: 0.18,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    roughness: 0.28,
+    metalness: 0.06,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.26,
     normalMap,
     normalScale: new THREE.Vector2(0.55, 0.55),
-    envMapIntensity: 2.0,
+    envMapIntensity: 1.0,
   });
 
   mat.userData.uTime = { value: 0 };

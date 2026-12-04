@@ -13,6 +13,7 @@ export const WORLD_LANDMARKS_META = [
   { id: 'port', label: 'Cargo Port', x: 64, z: 60, color: '#10b981' },
   { id: 'beach', label: 'Palm Beach', x: -92, z: 128, color: '#fde047' },
   { id: 'observatory', label: 'Observatory', x: -40, z: 235, color: '#a855f7' },
+  { id: 'skyline', label: 'Skyline Island', x: -20, z: -380, color: '#38bdf8' },
 ];
 
 export function buildWorldLandmarks() {
@@ -43,21 +44,45 @@ export function buildWorldLandmarks() {
   const boatHullMat = track(new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35, metalness: 0.15 }));
   const boatAccentMat = track(new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.45, metalness: 0.25 }));
 
-  // 1. Harbor Suspension Bridge spanning the distant bay
+  // 1. Drivable North-South Harbor Suspension Bridge + Distant Skyline Island
   const bridge = new THREE.Group();
-  bridge.position.set(-20, 0, -245);
-  const deckGeo = track(new THREE.BoxGeometry(340, 2.4, 12));
+  bridge.position.set(-20, 0, -230);
+  // Main elevated span: z = -302..-158 (local -72..+72), top at y = 14.0
+  const deckGeo = track(new THREE.BoxGeometry(14, 2.2, 144));
   const deck = new THREE.Mesh(deckGeo, deckMat);
-  deck.position.y = 14;
+  deck.position.y = 12.9;
+  deck.receiveShadow = true;
   bridge.add(deck);
 
-  const pylonGeo = track(new THREE.BoxGeometry(4.5, 52, 4.5));
-  const crossGeo = track(new THREE.BoxGeometry(4.5, 2.6, 15));
+  // Guardrails along main span
+  const railGeo = track(new THREE.BoxGeometry(0.45, 0.9, 144));
+  for (const rx of [-6.8, 6.8]) {
+    const gr = new THREE.Mesh(railGeo, steelMat);
+    gr.position.set(rx, 14.45, 0);
+    bridge.add(gr);
+  }
+
+  // Approach ramps: South (local z +72..+112) & North (local z -112..-72)
+  const rampLen = Math.hypot(40, 13.75);
+  const rampPitch = Math.atan2(13.75, 40);
+  const bRampGeo = track(new THREE.BoxGeometry(14, 1.4, rampLen));
+  const southRamp = new THREE.Mesh(bRampGeo, deckMat);
+  southRamp.position.set(0, 6.42, 92);
+  southRamp.rotation.x = rampPitch;
+  southRamp.receiveShadow = true;
+  const northRamp = new THREE.Mesh(bRampGeo, deckMat);
+  northRamp.position.set(0, 6.42, -92);
+  northRamp.rotation.x = -rampPitch;
+  northRamp.receiveShadow = true;
+  bridge.add(southRamp, northRamp);
+
+  const pylonGeo = track(new THREE.BoxGeometry(3.8, 52, 3.8));
+  const crossGeo = track(new THREE.BoxGeometry(17.5, 2.6, 3.8));
   const beaconGeo = track(new THREE.SphereGeometry(1.1, 8, 8));
   const cableGeo = track(new THREE.CylinderGeometry(0.18, 0.18, 1, 5));
 
-  for (const px of [-85, 85]) {
-    for (const pz of [-6.5, 6.5]) {
+  for (const pz of [-36, 36]) {
+    for (const px of [-8.2, 8.2]) {
       const pylon = new THREE.Mesh(pylonGeo, concreteMat);
       pylon.position.set(px, 26, pz);
       bridge.add(pylon);
@@ -67,19 +92,19 @@ export function buildWorldLandmarks() {
       bridge.add(beacon);
     }
     const cross = new THREE.Mesh(crossGeo, steelMat);
-    cross.position.set(px, 44, 0);
+    cross.position.set(0, 44, pz);
     bridge.add(cross);
   }
   // Fan of stay cables (single InstancedMesh = 1 draw call for all 24 cables)
   const cableInst = new THREE.InstancedMesh(cableGeo, steelMat, 24);
   const instDummy = new THREE.Object3D();
   let cIdx = 0;
-  for (const px of [-85, 85]) {
-    for (const dx of [-55, -35, -18, 18, 35, 55]) {
-      for (const pz of [-6.2, 6.2]) {
-        const len = Math.hypot(dx, 32);
-        instDummy.position.set(px + dx * 0.5, 30, pz);
-        instDummy.rotation.set(0, 0, Math.atan2(dx, 32));
+  for (const pz of [-36, 36]) {
+    for (const dz of [-32, -20, -10, 10, 20, 32]) {
+      for (const px of [-7.6, 7.6]) {
+        const len = Math.hypot(dz, 30);
+        instDummy.position.set(px, 29, pz + dz * 0.5);
+        instDummy.rotation.set(-Math.atan2(dz, 30), 0, 0);
         instDummy.scale.set(1, len, 1);
         instDummy.updateMatrix();
         cableInst.setMatrixAt(cIdx++, instDummy.matrix);
@@ -89,6 +114,28 @@ export function buildWorldLandmarks() {
   cableInst.computeBoundingSphere();
   bridge.add(cableInst);
   group.add(bridge);
+
+  // 1B. Distant Skyline Island across the bay (x: -110..70, z: -440..-340, top y = 0.25)
+  const skyIsland = new THREE.Group();
+  skyIsland.position.set(-20, 0, -390);
+  const islandBase = new THREE.Mesh(track(new THREE.BoxGeometry(180, 1.4, 100)), concreteMat);
+  islandBase.position.y = -0.45;
+  islandBase.receiveShadow = true;
+  const islandPlaza = new THREE.Mesh(track(new THREE.BoxGeometry(168, 0.14, 88)), deckMat);
+  islandPlaza.position.y = 0.28;
+  islandPlaza.receiveShadow = true;
+  skyIsland.add(islandBase, islandPlaza);
+  const islTowerMat = track(new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.65 }));
+  for (const [tx, tz, th] of [
+    [-68, -24, 52], [-34, -30, 68], [34, -28, 62], [68, -22, 48], [-64, 24, 38], [64, 24, 42],
+  ]) {
+    const tw = new THREE.Mesh(track(new THREE.BoxGeometry(16, th, 16)), islTowerMat);
+    tw.position.set(tx, th * 0.5 + 0.25, tz);
+    const crown = new THREE.Mesh(track(new THREE.BoxGeometry(16.6, 1.1, 16.6)), warmGlowMat);
+    crown.position.set(tx, th + 0.5, tz);
+    skyIsland.add(tw, crown);
+  }
+  group.add(skyIsland);
 
   // 2. Waterfront Giant Ferris Wheel on the right pier
   const ferris = new THREE.Group();
