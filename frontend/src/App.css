@@ -338,12 +338,12 @@
 @media (max-width: 880px) {
   .hub-stage {
     grid-template-columns: 1fr;
-    gap: 16px;
+    gap: 12px;
   }
 
   .hub-showcase {
-    min-height: 220px;
-    gap: 14px;
+    min-height: 150px;
+    gap: 10px;
   }
 
   .hub-vignette {
@@ -353,8 +353,8 @@
 
 @media (pointer: coarse) {
   .hub-swatch {
-    width: 34px;
-    height: 34px;
+    width: 40px;
+    height: 40px;
   }
 
   .hub-chip-btn {

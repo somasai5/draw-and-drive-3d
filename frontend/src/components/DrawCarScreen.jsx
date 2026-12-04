@@ -298,7 +298,7 @@ export default function DrawCarScreen({
             onPointerCancel={onPadUp}
           />
           {errorMsg && (
-            <div role="status" aria-live="polite" className="drawcar-stats-chip" style={{ borderColor: '#ef4444', color: '#fecaca' }}>
+            <div role="status" aria-live="polite" className="drawcar-error-banner">
               {errorMsg}
             </div>
           )}

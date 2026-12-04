@@ -280,6 +280,7 @@ export default function SettingsPopover({
           onClick={() => {
             clearTerrainSculpts();
             arenaRef.current?.refreshTerrainGeometry();
+            rapierRef?.current?.rebuildTerrainCollider();
             sounds.playClick();
             showToast('Terrain flattened');
           }}

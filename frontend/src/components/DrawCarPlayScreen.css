@@ -153,7 +153,9 @@
   position: absolute;
   top: 46px;
   right: 0;
-  width: 230px;
+  width: min(296px, calc(100vw - 24px));
+  max-height: calc(100dvh - 88px);
+  overflow-y: auto;
   padding: 12px;
   border-radius: 16px;
   background: rgba(10, 15, 30, 0.92);
@@ -207,7 +209,8 @@
 }
 
 .dc-pop-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: 6px;
 }
 
@@ -634,6 +637,13 @@
 
 @media (max-width: 720px) {
   .dc-match-chip {
+    padding: 0 10px;
+    gap: 6px;
+    height: 32px;
+  }
+
+  .dc-match-chip .dc-match-name,
+  .dc-match-chip > span:nth-child(n+4) {
     display: none;
   }
 

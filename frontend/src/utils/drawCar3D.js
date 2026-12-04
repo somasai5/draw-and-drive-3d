@@ -240,42 +240,46 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
     root.add(stalk, mirror);
   }
 
+  const frontZ = -Math.max(...pts.map((p) => p.x)) - 0.08;
+  const rearZ = -Math.min(...pts.map((p) => p.x)) + 0.08;
+
   // Aggressive Front Splitter, Grille Intake & Hood Scoop
   const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.07, 0.38), darkMat);
-  splitter.position.set(0, 0.27, -1.66);
+  splitter.position.set(0, 0.27, frontZ - 0.04);
   root.add(splitter);
   const splitterLip = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.028, 0.06), accentMat);
-  splitterLip.position.set(0, 0.27, -1.84);
+  splitterLip.position.set(0, 0.27, frontZ - 0.22);
   root.add(splitterLip);
   const grille = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.2, 0.08), darkMat);
-  grille.position.set(0, 0.44, -1.64);
+  grille.position.set(0, 0.44, frontZ - 0.02);
   root.add(grille);
 
   // Rear Diffuser + 4 Aero Strakes
   const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.64, 0.14, 0.26), darkMat);
-  diffuser.position.set(0, 0.31, 1.62);
+  diffuser.position.set(0, 0.31, rearZ);
   root.add(diffuser);
   for (const fx of [-0.52, -0.18, 0.18, 0.52]) {
     const fin = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.16, 0.28), darkMat);
-    fin.position.set(fx, 0.29, 1.64);
+    fin.position.set(fx, 0.29, rearZ + 0.02);
     root.add(fin);
   }
 
   // Twin-Pylon GT Rear Wing Spoiler
   const wingY = Math.max(0.98, 0.34 + (carProfile.roofY || 0.9) * 0.72);
+  const wingZ = rearZ - 0.14;
   const wing = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.06, 0.32), darkMat);
-  wing.position.set(0, wingY, 1.48);
+  wing.position.set(0, wingY, wingZ);
   wing.rotation.x = 0.12;
   wing.castShadow = true;
   root.add(wing);
   for (const wx of [-0.46, 0.46]) {
     const pylon = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.32, 0.16), darkMat);
-    pylon.position.set(wx, wingY - 0.15, 1.46);
+    pylon.position.set(wx, wingY - 0.15, wingZ - 0.02);
     root.add(pylon);
   }
   for (const ex of [-0.84, 0.84]) {
     const endplate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.36), accentMat);
-    endplate.position.set(ex, wingY, 1.48);
+    endplate.position.set(ex, wingY, wingZ);
     root.add(endplate);
   }
 
@@ -318,23 +322,26 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
     side: THREE.DoubleSide,
     depthWrite: false,
   });
+  const headlightBeams = [];
   for (const hx of [-0.52, 0.52]) {
     const housing = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.11, 0.1), darkMat);
-    housing.position.set(hx, 0.56, -1.62);
+    housing.position.set(hx, 0.56, frontZ);
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.055, 0.11), hlMat);
-    hl.position.set(hx, 0.56, -1.63);
+    hl.position.set(hx, 0.56, frontZ - 0.01);
     root.add(housing, hl);
 
     const beam = new THREE.Mesh(new THREE.ConeGeometry(0.65, 3.6, 14, 1, true), coneMat);
     beam.rotation.x = -Math.PI * 0.5;
-    beam.position.set(hx, 0.45, -3.4);
+    beam.position.set(hx, 0.45, frontZ - 1.8);
+    beam.visible = false;
     root.add(beam);
+    headlightBeams.push(beam);
   }
   const tlMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#f43f5e').multiplyScalar(2.4) });
   const tlHousing = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.13, 0.08), darkMat);
-  tlHousing.position.set(0, 0.58, 1.61);
+  tlHousing.position.set(0, 0.58, rearZ - 0.01);
   const tl = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.05, 0.1), tlMat);
-  tl.position.set(0, 0.58, 1.62);
+  tl.position.set(0, 0.58, rearZ);
   root.add(tlHousing, tl);
 
   // Twin Rear Nitro Exhausts + Flame Cones
@@ -347,12 +354,12 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
   for (const ex of [-0.36, 0.36]) {
     const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 0.32, 12), alloyMat);
     pipe.rotation.x = Math.PI * 0.5;
-    pipe.position.set(ex, 0.44, 1.68);
+    pipe.position.set(ex, 0.44, rearZ + 0.06);
     root.add(pipe);
 
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.3, 10), flameMat);
     flame.rotation.x = Math.PI * 0.5;
-    flame.position.set(ex, 0.44, 2.4);
+    flame.position.set(ex, 0.44, rearZ + 0.78);
     flame.visible = false;
     root.add(flame);
     flames.push(flame);
@@ -374,6 +381,7 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
   root.userData.wheels = wheels;
   root.userData.frontWheelPivots = frontWheelPivots;
   root.userData.flames = flames;
+  root.userData.headlightBeams = headlightBeams;
   root.userData.taillightMat = tlMat;
   return root;
 }

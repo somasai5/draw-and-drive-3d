@@ -537,6 +537,7 @@ export default function DrawCarPlayScreen({
           clearTerrainSculpts();
           for (const s of msg.sculpts) addTerrainSculpt(s.x, s.z, s.delta, s.radius);
           arenaRef.current?.refreshTerrainGeometry();
+          rapierRef.current?.rebuildTerrainCollider();
         }
       } else if (msg.type === 'DRAWCAR_OPP_POS') {
         Object.assign(oppRef.current, {
@@ -562,9 +563,11 @@ export default function DrawCarPlayScreen({
           clearConstructs(st);
           clearTerrainSculpts();
           arenaRef.current?.refreshTerrainGeometry();
+          rapierRef.current?.rebuildTerrainCollider();
         } else if (msg.action === 'sculpt' && msg.stamp) {
           addTerrainSculpt(msg.stamp.x, msg.stamp.z, msg.stamp.delta, msg.stamp.radius);
           arenaRef.current?.refreshTerrainGeometry();
+          rapierRef.current?.rebuildTerrainCollider();
         } else if (msg.action === 'undo') {
           undoConstructPiece(st);
         } else if (msg.action === 'remove' && msg.id != null) {
@@ -1053,6 +1056,7 @@ export default function DrawCarPlayScreen({
       const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
       addTerrainSculpt(pt.x, pt.z, delta, 20);
       arenaRef.current?.refreshTerrainGeometry();
+      rapierRef.current?.rebuildTerrainCollider();
       if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'sculpt', x: pt.x, z: pt.z, delta, radius: 20 });
       sounds.playClick();
       showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
@@ -1129,6 +1133,7 @@ export default function DrawCarPlayScreen({
       const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
       addTerrainSculpt(pt.x, pt.z, delta, 20);
       arenaRef.current?.refreshTerrainGeometry();
+      rapierRef.current?.rebuildTerrainCollider();
       if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'sculpt', x: pt.x, z: pt.z, delta, radius: 20 });
       sounds.playClick();
       showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
@@ -1491,14 +1496,22 @@ export default function DrawCarPlayScreen({
 
         {toast && <div role="status" aria-live="polite" className="dc-toast">{toast}</div>}
         {physicsLoading && !buildMode && !cleanHud && (
-          <div className="dc-toast" style={{ top: 64, background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
+          <div className="dc-toast" style={{ top: toast ? 104 : 64, background: 'rgba(15, 23, 42, 0.88)', border: '1px solid rgba(56, 189, 248, 0.35)' }}>
             ⚡ Loading 3D Physics…
           </div>
         )}
         {showTutorial && !cleanHud && (
           <div
             className="dc-toast"
-            style={{ top: 64, background: 'rgba(15, 23, 42, 0.92)', border: '1px solid rgba(56, 189, 248, 0.45)', display: 'flex', alignItems: 'center', gap: 10, pointerEvents: 'auto' }}
+            style={{
+              top: 64 + (toast ? 40 : 0) + (physicsLoading && !buildMode ? 40 : 0),
+              background: 'rgba(15, 23, 42, 0.92)',
+              border: '1px solid rgba(56, 189, 248, 0.45)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              pointerEvents: 'auto',
+            }}
           >
             <span>Tip: Press <b>B</b> to Build/Drive, <b>Ctrl+Z</b> to Undo, and save your tracks in <b>Settings → Local Save Slots</b>.</span>
             <button

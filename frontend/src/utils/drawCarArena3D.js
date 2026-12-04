@@ -1189,8 +1189,10 @@ export class DrawCarArena3D {
       const s = this.pedSeeds[i];
       const hub = activeHubs[i % activeHubs.length];
       const angle = time * s.speed + s.phase;
-      const px = (hub.x || 0) + Math.cos(angle) * s.radius;
-      const pz = (hub.z || 0) + Math.sin(angle) * s.radius;
+      const minRadius = Math.max(hub.width || 10, hub.depth || 10) * 0.5 + 2.5;
+      const orbitR = Math.max(s.radius, minRadius);
+      const px = (hub.x || 0) + Math.cos(angle) * orbitR;
+      const pz = (hub.z || 0) + Math.sin(angle) * orbitR;
       const py = (hub.y || 0) + getTerrainHeightAt(px, pz) + Math.abs(Math.sin(time * 7 + s.phase)) * 0.08;
 
       this.dummy.position.set(px, py + 0.55, pz);
@@ -1594,8 +1596,15 @@ export class DrawCarArena3D {
       const paint = CAR_PAINTS.find((cp) => cp.id === p.paintId) || CAR_PAINTS[0];
       this.underLight.color.set(paint.accent);
     }
+    const isNightOrDusk = this.timeOfDay === 'night' || this.timeOfDay === 'sunset' || (this.dayNightSpeed > 0 && this.sunVec.y < 0.08);
+    const isNightLights = this.timeOfDay === 'night' || (this.dayNightSpeed > 0 && this.sunVec.y < 0);
     if (this.headlightCone) {
-      this.headlightCone.visible = this.timeOfDay === 'night';
+      this.headlightCone.visible = isNightLights;
+    }
+    if (this.carMesh?.userData?.headlightBeams) {
+      for (const beam of this.carMesh.userData.headlightBeams) {
+        beam.visible = isNightOrDusk;
+      }
     }
 
     if (!buildMode && showGhost && state.race) {
@@ -1715,6 +1724,10 @@ export class DrawCarArena3D {
           this.sky.material.uniforms.sunPosition.value.copy(this.sunVec);
         }
         this.tmpColor.set(a.fogColor).lerp(new THREE.Color(b.fogColor), frac);
+        const biomeFogTint = BIOME_PRESETS[this.biome]?.fogTint;
+        if (biomeFogTint) {
+          this.tmpColor.lerp(new THREE.Color(biomeFogTint), elev > 0 ? 0.45 : 0.14);
+        }
         this.scene.background = this.tmpColor.clone();
         this.scene.fog.color.copy(this.tmpColor);
         this.renderer.toneMappingExposure = a.exposure + (b.exposure - a.exposure) * frac;

@@ -160,7 +160,7 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
     crowns.setMatrixAt(i, dummy.matrix);
 
     // 4) Ground-level illuminated storefront canopy trim
-    dummy.position.set(bx, 3.6, bz);
+    dummy.position.set(bx, 3.5, bz);
     dummy.scale.set(w * 1.09, 0.45, d * 1.09);
     dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();

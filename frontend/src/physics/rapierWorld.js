@@ -19,7 +19,21 @@ export class RapierVehicleWorld {
     this._syncedIds = new Set();
     this.steerAngle = 0;
 
-    // Terrain collider matching visual hills 1-to-1 so the car drives over hills instead of into them
+    this.groundBody = null;
+    this.rebuildTerrainCollider();
+
+    // Kinematic opponent car collider for real car-vs-car collisions
+    this.oppBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(6, -50, 0));
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.95, 0.55, 1.9).setFriction(0.3).setRestitution(0.35), this.oppBody);
+
+    this._createVehicle(carProfile);
+  }
+
+  rebuildTerrainCollider() {
+    if (this.groundBody) {
+      this.world.removeRigidBody(this.groundBody);
+      this.groundBody = null;
+    }
     const n = TERRAIN_SEGS + 1;
     const verts = new Float32Array(n * n * 3);
     const half = TERRAIN_SIZE * 0.5;
@@ -44,17 +58,11 @@ export class RapierVehicleWorld {
         indices.push(a, c, b, b, c, d);
       }
     }
-    const groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    this.groundBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     this.world.createCollider(
       RAPIER.ColliderDesc.trimesh(verts, new Uint32Array(indices)).setFriction(1.0).setRestitution(0.05),
-      groundBody
+      this.groundBody
     );
-
-    // Kinematic opponent car collider for real car-vs-car collisions
-    this.oppBody = this.world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(6, -50, 0));
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.95, 0.55, 1.9).setFriction(0.3).setRestitution(0.35), this.oppBody);
-
-    this._createVehicle(carProfile);
   }
 
   _createVehicle(carProfile) {
@@ -143,14 +151,49 @@ export class RapierVehicleWorld {
     const yaw = c.yaw || 0;
     const rot = { x: 0, y: Math.sin(yaw * 0.5), z: 0, w: Math.cos(yaw * 0.5) };
 
-    if (c.type === 'skyscraper' || c.type === 'tower') {
-      const hw = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5;
-      const hd = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5;
-      const h = c.height || (c.type === 'tower' ? 40 : 34);
+    if (c.type === 'skyscraper' || c.type === 'tower' || c.type === 'helipad' || c.type === 'house') {
+      const defW = c.type === 'helipad' ? 14 : (c.type === 'tower' || c.type === 'house') ? 9 : 10;
+      const defH = c.type === 'helipad' ? 38 : c.type === 'tower' ? 40 : c.type === 'house' ? 4.4 : 34;
+      const hw = (c.width || defW) * 0.5;
+      const hd = (c.depth || defW) * 0.5;
+      const h = c.height || defH;
       const body = this.world.createRigidBody(
         RAPIER.RigidBodyDesc.fixed().setTranslation(c.x, y + h * 0.5, c.z).setRotation(rot)
       );
       this.world.createCollider(RAPIER.ColliderDesc.cuboid(hw, h * 0.5, hd).setRestitution(0.1), body);
+      return body;
+    }
+
+    if (c.type === 'grandstand' || c.type === 'paddock') {
+      const hw = c.type === 'grandstand' ? 10 : 6;
+      const hd = c.type === 'grandstand' ? 4.5 : 4;
+      const h = c.type === 'grandstand' ? 8.5 : 4.2;
+      const body = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(c.x, y + h * 0.5, c.z).setRotation(rot)
+      );
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(hw, h * 0.5, hd).setRestitution(0.1), body);
+      return body;
+    }
+
+    if (c.type === 'garage') {
+      const w = c.width || 16;
+      const d = c.depth || 18;
+      const h = c.height || 5.2;
+      const body = this.world.createRigidBody(
+        RAPIER.RigidBodyDesc.fixed().setTranslation(c.x, y, c.z).setRotation(rot)
+      );
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(w * 0.5, 0.15, d * 0.5).setTranslation(0, 0.15, 0), body);
+      this.world.createCollider(RAPIER.ColliderDesc.cuboid(w * 0.5, 0.22, d * 0.325).setTranslation(0, h - 0.22, -d * 0.175), body);
+      const rampVerts = new Float32Array([
+        -w * 0.45, 0, d * 0.5,
+        0, 0, d * 0.5,
+        -w * 0.45, 0, d * 0.15,
+        0, 0, d * 0.15,
+        -w * 0.45, h, d * 0.15,
+        0, h, d * 0.15,
+      ]);
+      const rampCol = RAPIER.ColliderDesc.convexHull(rampVerts);
+      if (rampCol) this.world.createCollider(rampCol.setFriction(1.0), body);
       return body;
     }
 
@@ -168,10 +211,11 @@ export class RapierVehicleWorld {
       return body;
     }
 
-    if (c.type === 'ramp') {
-      const hw = (c.width || 5.5) * 0.5;
-      const hl = (c.length || 10) * 0.5;
-      const h = c.height || 3.4;
+    if (c.type === 'ramp' || c.type === 'megaramp') {
+      const isMega = c.type === 'megaramp';
+      const hw = (c.width || (isMega ? 9.0 : 5.5)) * 0.5;
+      const hl = (c.length || (isMega ? 16 : 10)) * 0.5;
+      const h = c.height || (isMega ? 6.2 : 3.4);
       const verts = new Float32Array([
         -hw, 0, hl,
         hw, 0, hl,
