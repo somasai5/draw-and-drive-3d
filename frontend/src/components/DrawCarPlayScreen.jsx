@@ -20,8 +20,9 @@ import {
   undoConstructPiece,
   validatePiecePlacement,
 } from '../utils/drawCarModes';
-import { initRapier, RapierVehicleWorld } from '../physics/rapierWorld';
 import { SIM_CONFIG } from '../config/gameConfig';
+import { detectDefaultQualityTier } from '../graphics/GraphicsManager';
+import { sanitizePieceList } from '../utils/pieceSanitizer';
 import {
   STARTER_BLUEPRINTS,
   loadBlueprintFromStorage,
@@ -176,7 +177,7 @@ export default function DrawCarPlayScreen({
   const [dayNightSpeed, setDayNightSpeed] = useState(0);
   const [weather, setWeather] = useState('clear');
   const [roadTheme, setRoadTheme] = useState('asphalt');
-  const [quality, setQuality] = useState(() => safeGetItem('dc_quality_tier', 'high') || 'high');
+  const [quality, setQuality] = useState(() => safeGetItem('dc_quality_tier') || detectDefaultQualityTier());
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showCommunity, setShowCommunity] = useState(false);
@@ -465,6 +466,7 @@ export default function DrawCarPlayScreen({
           speed: msg.speed ?? 0,
           boosting: Boolean(msg.boosting),
           paintId: msg.paintId || oppRef.current.paintId,
+          lastPacketAt: performance.now(),
         });
       } else if (msg.type === 'DRAWCAR_OPP_CONSTRUCT') {
         const st = stateRef.current;
@@ -499,14 +501,6 @@ export default function DrawCarPlayScreen({
     }
     const onResize = () => arena.resize();
     window.addEventListener('resize', onResize);
-
-    let disposed = false;
-    initRapier().then(() => {
-      if (disposed) return;
-      const rw = new RapierVehicleWorld(carProfile);
-      rw.syncConstructs(stateRef.current.constructs);
-      rapierRef.current = rw;
-    }).catch(() => {});
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -821,7 +815,6 @@ export default function DrawCarPlayScreen({
 
     rafId = requestAnimationFrame(loop);
     return () => {
-      disposed = true;
       rapierRef.current?.dispose();
       rapierRef.current = null;
       sounds.stopCarAudio();
@@ -832,6 +825,24 @@ export default function DrawCarPlayScreen({
       arenaRef.current = null;
     };
   }, []);
+
+  // Lazy-load Rapier3D physics only when driving starts
+  useEffect(() => {
+    if (buildMode || rapierRef.current) return undefined;
+    let cancelled = false;
+    import('../physics/rapierWorld')
+      .then(async ({ initRapier, RapierVehicleWorld }) => {
+        await initRapier();
+        if (cancelled || rapierRef.current) return;
+        const rw = new RapierVehicleWorld(carProfile);
+        rw.syncConstructs(stateRef.current.constructs);
+        rapierRef.current = rw;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [buildMode, carProfile]);
 
   const makePieceAt = (tool, x, z) => {
     const sx = snapRef.current ? snapCoord(x, 4) : x;
@@ -1436,13 +1447,14 @@ export default function DrawCarPlayScreen({
                           if (!code) return;
                           try {
                             const parsed = decodeTrackCode(code);
-                            if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('Empty');
-                            loadBlueprint(stateRef.current, parsed);
+                            const clean = sanitizePieceList(parsed);
+                            if (clean.length === 0) throw new Error('Empty');
+                            loadBlueprint(stateRef.current, clean);
                             rapierRef.current?.syncConstructs(stateRef.current.constructs);
-                            sendConstruct('load_blueprint', parsed);
+                            sendConstruct('load_blueprint', clean);
                             sounds.playLockIn();
                             setShowSettings(false);
-                            showToast(`Loaded ${parsed.length} pieces!`);
+                            showToast(`Loaded ${clean.length} pieces!`);
                           } catch {
                             showToast('Invalid track code');
                           }

@@ -9,6 +9,16 @@ import { safeGetItem, safeSetItem } from '../utils/storage';
 
 const QUALITY_STORAGE_KEY = 'dc_quality_tier';
 
+export function detectDefaultQualityTier() {
+  if (typeof window === 'undefined') return 'high';
+  const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+  const mem = typeof navigator !== 'undefined' ? navigator.deviceMemory : undefined;
+  const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined;
+  if (coarse && ((mem && mem <= 4) || (cores && cores <= 4))) return 'low';
+  if (coarse || (mem && mem <= 4) || (cores && cores <= 4)) return 'medium';
+  return 'high';
+}
+
 export class GraphicsManager {
   constructor({ renderer, scene, camera, bloomPass, n8aoPass, smaaPass, composer }) {
     this.renderer = renderer;
@@ -26,7 +36,7 @@ export class GraphicsManager {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const saved = safeGetItem(QUALITY_STORAGE_KEY);
-    this.tier = QUALITY_PRESETS[saved] ? saved : 'high';
+    this.tier = QUALITY_PRESETS[saved] ? saved : detectDefaultQualityTier();
     this.renderScale = 1.0;
     this.dynamicScalingEnabled = true;
 

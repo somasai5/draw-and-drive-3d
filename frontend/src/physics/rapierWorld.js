@@ -16,6 +16,7 @@ export class RapierVehicleWorld {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.carProfile = carProfile;
     this.constructBodies = new Map();
+    this._syncedIds = new Set();
     this.steerAngle = 0;
 
     // Terrain collider matching visual hills 1-to-1 so the car drives over hills instead of into them
@@ -107,9 +108,24 @@ export class RapierVehicleWorld {
   }
 
   syncConstructs(constructs = []) {
-    const activeIds = new Set(constructs.map((c) => c.id));
+    let changed = constructs.length !== this._syncedIds.size;
+    if (!changed) {
+      for (let i = 0; i < constructs.length; i++) {
+        if (!this._syncedIds.has(constructs[i].id)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+
+    this._syncedIds.clear();
+    for (let i = 0; i < constructs.length; i++) {
+      this._syncedIds.add(constructs[i].id);
+    }
+
     for (const [id, entry] of this.constructBodies.entries()) {
-      if (!activeIds.has(id)) {
+      if (!this._syncedIds.has(id)) {
         this.world.removeRigidBody(entry.body);
         this.constructBodies.delete(id);
       }

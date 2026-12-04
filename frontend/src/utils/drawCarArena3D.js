@@ -2277,9 +2277,19 @@ export class DrawCarArena3D {
       }
       this.oppCarMesh.visible = true;
       const oppAlpha = 1 - Math.exp(-16 * safeDt);
-      this._tmpOppPos.set(opponent.x || 0, opponent.y || 0, opponent.z || 0);
+      const dtSincePacket = opponent.lastPacketAt
+        ? Math.min(0.25, Math.max(0, (performance.now() - opponent.lastPacketAt) / 1000))
+        : 0;
+      const predX = (opponent.x || 0) + (opponent.vx || 0) * dtSincePacket;
+      const predZ = (opponent.z || 0) + (opponent.vz || 0) * dtSincePacket;
+      this._tmpOppPos.set(predX, opponent.y || 0, predZ);
       this.oppCarMesh.position.lerp(this._tmpOppPos, oppAlpha);
-      this.oppCarMesh.rotation.set(0, opponent.yaw || 0, 0);
+
+      const targetYaw = opponent.yaw || 0;
+      let yawDiff = (targetYaw - this.oppCarMesh.rotation.y) % (Math.PI * 2);
+      if (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      this.oppCarMesh.rotation.y += yawDiff * oppAlpha;
       for (const w of this.oppCarMesh.userData.wheels || []) w.rotation.x -= (opponent.speed || 0) * 1.9 * safeDt;
       for (const f of this.oppCarMesh.userData.flames || []) {
         f.visible = Boolean(opponent.boosting);
