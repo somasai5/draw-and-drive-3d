@@ -16,6 +16,7 @@ import {
   snapCoord,
   stepAsphaltWorld,
   stepCollectibles,
+  stepInteractiveObjects,
   undoConstructPiece,
   validatePiecePlacement,
 } from './drawCarModes.js';
@@ -285,5 +286,33 @@ describe('drawCarModes', () => {
     state.player.vz = -12;
     stepAsphaltWorld(state, { forward: true }, 1 / 60);
     assert.equal(state.stuntScore, 375);
+  });
+
+  it('samples helipad roof height, decays stunt HUD labels, and emits Rapier impulse payloads', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    addConstructPiece(state, { type: 'helipad', x: 60, y: 0, z: 60, width: 14, depth: 14, height: 10 });
+    const heliSurf = sampleSurfaceAt(state.constructs, 60, 60, 11);
+    assert.equal(heliSurf.y, 10);
+
+    const star = state.collectibles[0];
+    state.player.x = star.x;
+    state.player.y = star.y - 0.8;
+    state.player.z = star.z;
+    assert.equal(stepCollectibles(state), 1);
+    assert.match(state.lastStuntLabel, /STUNT STAR/);
+    assert.ok(state.lastStuntTimer > 0);
+
+    stepInteractiveObjects(state, 2.5);
+    assert.equal(state.lastStuntLabel, '');
+    assert.equal(state.lastStuntTimer, 0);
+
+    addConstructPiece(state, { type: 'jumppad', x: 0, y: 0, z: 0 });
+    state.player.x = 0;
+    state.player.y = 0;
+    state.player.z = 0;
+    const evs = stepInteractiveObjects(state, 1 / 60);
+    const launch = evs.find((e) => e.type === 'ramp_launch');
+    assert.equal(launch?.vy, 18.5);
   });
 });
