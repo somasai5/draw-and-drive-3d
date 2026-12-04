@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  CAR_LIVERIES,
   CAR_PAINTS,
   STARTER_STROKES,
   buildCarProfileFromStroke,
@@ -24,7 +23,6 @@ export default function DrawCarScreen({
   const [prevStroke, setPrevStroke] = useState(() => STARTER_STROKES.coupe);
   const [showGuide, setShowGuide] = useState(true);
   const [paintId, setPaintId] = useState('cobalt');
-  const [liveryId, setLiveryId] = useState('stripe');
   const [presetKey, setPresetKey] = useState('coupe');
   const [muted, setMuted] = useState(() => sounds.isMuted());
   const [carProfile, setCarProfile] = useState(() => buildCarProfileFromStroke(STARTER_STROKES.coupe));
@@ -111,10 +109,6 @@ export default function DrawCarScreen({
     }
   };
 
-  const applyProfile = (prof) => {
-    setCarProfile(prof?.valid ? { ...prof, liveryId } : prof);
-  };
-
   useEffect(() => {
     if (!playMode) renderPad(stroke);
   }, [stroke, playMode, showGuide]);
@@ -191,7 +185,7 @@ export default function DrawCarScreen({
       setPrevStroke(stroke);
       setStroke(pts);
       setPresetKey('custom');
-      applyProfile(built);
+      setCarProfile(built);
       setErrorMsg('');
     } else {
       setErrorMsg(built.reason);
@@ -242,7 +236,7 @@ export default function DrawCarScreen({
               sounds.playClick();
               setPresetKey('coupe');
               setStroke(STARTER_STROKES.coupe);
-              applyProfile(buildCarProfileFromStroke(STARTER_STROKES.coupe));
+              setCarProfile(buildCarProfileFromStroke(STARTER_STROKES.coupe));
               setErrorMsg('');
             }}
           >
@@ -256,7 +250,7 @@ export default function DrawCarScreen({
               sounds.playClick();
               setPresetKey('truck');
               setStroke(STARTER_STROKES.truck);
-              applyProfile(buildCarProfileFromStroke(STARTER_STROKES.truck));
+              setCarProfile(buildCarProfileFromStroke(STARTER_STROKES.truck));
               setErrorMsg('');
             }}
           >
@@ -280,24 +274,6 @@ export default function DrawCarScreen({
                   setPaintId(p.id);
                 }}
               />
-            ))}
-          </div>
-          <div className="drawcar-pill" style={{ gap: 4 }}>
-            {CAR_LIVERIES.map((lv) => (
-              <button
-                key={lv.id}
-                type="button"
-                aria-pressed={liveryId === lv.id}
-                className={`drawcar-pill ${liveryId === lv.id ? 'drawcar-pill--active' : ''}`}
-                style={{ padding: '4px 9px', fontSize: '0.72rem', border: 'none' }}
-                onClick={() => {
-                  sounds.playClick();
-                  setLiveryId(lv.id);
-                  setCarProfile((prev) => (prev?.valid ? { ...prev, liveryId: lv.id } : prev));
-                }}
-              >
-                {lv.label}
-              </button>
             ))}
           </div>
           <button
@@ -352,27 +328,7 @@ export default function DrawCarScreen({
           <div ref={stage3DRef} style={{ width: '100%', height: '100%' }} />
           <div className="drawcar-pane-label">Live 3D Garage (Drag to Orbit)</div>
           {carProfile.valid && (
-            <>
-              {carProfile.carClass && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 12,
-                    right: 12,
-                    padding: '5px 11px',
-                    borderRadius: 999,
-                    background: 'rgba(10, 15, 30, 0.85)',
-                    border: '1px solid rgba(56, 189, 248, 0.45)',
-                    color: '#e0f2fe',
-                    fontSize: '0.72rem',
-                    fontWeight: 800,
-                    pointerEvents: 'none',
-                  }}
-                >
-                  {carProfile.carClass.icon} {carProfile.carClass.label} · <span style={{ color: '#34d399' }}>{carProfile.carClass.perk}</span>
-                </div>
-              )}
-              <div className="drawcar-stats-chip">
+            <div className="drawcar-stats-chip">
               <div className="drawcar-stat-item">
                 <div className="drawcar-stat-top"><span>Speed</span><span>{carProfile.stats.topSpeed}</span></div>
                 <div className="drawcar-stat-bar"><div className="drawcar-stat-fill" style={{ width: `${Math.min(100, carProfile.stats.topSpeed)}%` }} /></div>
@@ -386,7 +342,6 @@ export default function DrawCarScreen({
                 <div className="drawcar-stat-bar"><div className="drawcar-stat-fill" style={{ width: `${Math.min(100, Math.round((carProfile.stats.massKg / 2400) * 100))}%`, background: 'linear-gradient(90deg, #f59e0b, #fde047)' }} /></div>
               </div>
             </div>
-            </>
           )}
         </div>
       </div>

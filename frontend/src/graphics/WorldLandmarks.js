@@ -90,43 +90,157 @@ export function buildWorldLandmarks() {
   bridge.add(cableInst);
   group.add(bridge);
 
-  // 2. Waterfront Ferris Wheel on the right pier
+  // 2. Waterfront Giant Ferris Wheel on the right pier
   const ferris = new THREE.Group();
   ferris.position.set(126, 0, -108);
   ferris.rotation.y = -0.35;
 
-  const legGeo = track(new THREE.CylinderGeometry(0.45, 0.65, 22, 6));
-  for (const side of [-2.4, 2.4]) {
+  // Pier plaza foundation + boarding deck + steps
+  const ferrisBase = new THREE.Mesh(track(new THREE.CylinderGeometry(15.5, 17, 0.75, 16)), concreteMat);
+  ferrisBase.position.y = 0.375;
+  ferrisBase.receiveShadow = true;
+  ferris.add(ferrisBase);
+
+  const boardDeck = new THREE.Mesh(track(new THREE.BoxGeometry(10.5, 1.3, 6.8)), deckMat);
+  boardDeck.position.set(0, 1.0, 0);
+  boardDeck.receiveShadow = true;
+  ferris.add(boardDeck);
+
+  for (let s = 0; s < 3; s++) {
+    const step = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 0.32, 0.65)), concreteMat);
+    step.position.set(0, 0.55 + s * 0.32, 4.1 - s * 0.5);
+    ferris.add(step);
+  }
+  for (const rx of [-4.8, 4.8]) {
+    const rail = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.9, 6.6)), steelMat);
+    rail.position.set(rx, 2.05, 0);
+    ferris.add(rail);
+  }
+
+  // Heavy A-frame steel towers + concrete footings + central axle hub
+  const legGeo = track(new THREE.CylinderGeometry(0.45, 0.72, 22.5, 8));
+  const footingGeo = track(new THREE.BoxGeometry(1.9, 1.4, 1.9));
+  for (const side of [-2.6, 2.6]) {
     for (const tilt of [-0.36, 0.36]) {
       const leg = new THREE.Mesh(legGeo, steelMat);
-      leg.position.set(Math.sin(tilt) * 5.5, 10, side);
+      leg.position.set(Math.sin(tilt) * 5.6, 10.2, side);
       leg.rotation.z = -tilt;
+      leg.castShadow = true;
       ferris.add(leg);
+
+      const foot = new THREE.Mesh(footingGeo, concreteMat);
+      foot.position.set(Math.sin(tilt) * 9.4, 1.05, side);
+      ferris.add(foot);
     }
+    const brace = new THREE.Mesh(track(new THREE.BoxGeometry(9.0, 0.45, 0.45)), steelMat);
+    brace.position.set(0, 8.5, side);
+    ferris.add(brace);
   }
+  const axle = new THREE.Mesh(track(new THREE.CylinderGeometry(1.05, 1.05, 6.4, 14)), steelMat);
+  axle.rotation.x = Math.PI * 0.5;
+  axle.position.set(0, 19.5, 0);
+  ferris.add(axle);
 
   const wheelSpinner = new THREE.Group();
   wheelSpinner.position.set(0, 19.5, 0);
-  const rimGeo = track(new THREE.TorusGeometry(13.5, 0.38, 8, 28));
-  for (const side of [-1.4, 1.4]) {
+
+  // Dual outer rims + inner tension rings + glowing hub rings
+  const rimGeo = track(new THREE.TorusGeometry(13.5, 0.36, 10, 48));
+  const innerRimGeo = track(new THREE.TorusGeometry(7.2, 0.22, 8, 36));
+  const hubRingGeo = track(new THREE.TorusGeometry(2.1, 0.24, 8, 24));
+  for (const side of [-1.45, 1.45]) {
     const rim = new THREE.Mesh(rimGeo, steelMat);
     rim.position.z = side;
-    wheelSpinner.add(rim);
+    const inner = new THREE.Mesh(innerRimGeo, steelMat);
+    inner.position.z = side * 0.65;
+    const hubRing = new THREE.Mesh(hubRingGeo, warmGlowMat);
+    hubRing.position.z = side * 1.1;
+    wheelSpinner.add(rim, inner, hubRing);
   }
-  const spokeGeo = track(new THREE.CylinderGeometry(0.14, 0.14, 27, 5));
-  const cabinGeo = track(new THREE.BoxGeometry(2.0, 2.2, 2.4));
-  const cabins = [];
+
+  // 12 paired radial spokes (front + rear) connecting every gondola mount
+  const spokeGeo = track(new THREE.CylinderGeometry(0.11, 0.14, 27, 6));
   for (let i = 0; i < 6; i++) {
-    const spoke = new THREE.Mesh(spokeGeo, steelMat);
-    spoke.rotation.z = (i / 6) * Math.PI;
-    wheelSpinner.add(spoke);
+    for (const side of [-1.35, 1.35]) {
+      const spoke = new THREE.Mesh(spokeGeo, steelMat);
+      spoke.rotation.z = (i / 6) * Math.PI;
+      spoke.position.z = side;
+      wheelSpinner.add(spoke);
+    }
   }
+
+  // 24 animated carnival perimeter LED bulbs
+  const ferrisLedGeo = track(new THREE.SphereGeometry(0.28, 8, 8));
+  const ferrisLedMat = track(new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    emissive: '#fbbf24',
+    emissiveIntensity: 1.5,
+    roughness: 0.25,
+  }));
+  const ferrisLeds = new THREE.InstancedMesh(ferrisLedGeo, ferrisLedMat, 48);
+  const ledCol = new THREE.Color();
+  const ledPalette = ['#38bdf8', '#fbbf24', '#f43f5e', '#34d399'];
+  let ledIdx = 0;
+  for (let i = 0; i < 24; i++) {
+    const la = (i / 24) * Math.PI * 2;
+    for (const side of [-1.55, 1.55]) {
+      instDummy.position.set(Math.cos(la) * 13.5, Math.sin(la) * 13.5, side);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.setScalar(1);
+      instDummy.updateMatrix();
+      ferrisLeds.setMatrixAt(ledIdx, instDummy.matrix);
+      ferrisLeds.setColorAt(ledIdx, ledCol.set(ledPalette[i % ledPalette.length]));
+      ledIdx++;
+    }
+  }
+  if (ferrisLeds.instanceColor) ferrisLeds.instanceColor.needsUpdate = true;
+  wheelSpinner.add(ferrisLeds);
+
+  // 12 Articulated 3D Gondolas with hanger, painted tub, glass cabin, interior glow, & roof canopy
+  const hangerGeo = track(new THREE.CylinderGeometry(0.08, 0.08, 1.15, 6));
+  const crossbarGeo = track(new THREE.CylinderGeometry(0.1, 0.1, 2.9, 6));
+  crossbarGeo.rotateX(Math.PI * 0.5);
+  const tubGeo = track(new THREE.CylinderGeometry(1.12, 0.88, 1.05, 8));
+  const glassCabGeo = track(new THREE.CylinderGeometry(1.04, 1.04, 0.85, 8));
+  const roofCapGeo = track(new THREE.ConeGeometry(1.3, 0.52, 8));
+  const glowCoreGeo = track(new THREE.BoxGeometry(0.75, 0.5, 0.75));
+  const cabGlassMat = track(new THREE.MeshPhysicalMaterial({
+    color: '#0f172a',
+    roughness: 0.08,
+    metalness: 0.25,
+    clearcoat: 1.0,
+    transparent: true,
+    opacity: 0.72,
+  }));
+  const podMats = ['#0ea5e9', '#f43f5e', '#f59e0b', '#10b981'].map((hex) =>
+    track(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.35, metalness: 0.25 }))
+  );
+
+  const cabins = [];
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
-    const cabin = new THREE.Mesh(cabinGeo, warmGlowMat);
-    cabin.position.set(Math.cos(a) * 13.5, Math.sin(a) * 13.5, 0);
-    wheelSpinner.add(cabin);
-    cabins.push(cabin);
+    const mount = new THREE.Group();
+    mount.position.set(Math.cos(a) * 13.5, Math.sin(a) * 13.5, 0);
+
+    const crossbar = new THREE.Mesh(crossbarGeo, steelMat);
+    mount.add(crossbar);
+
+    const gondola = new THREE.Group();
+    const hanger = new THREE.Mesh(hangerGeo, steelMat);
+    hanger.position.y = -0.58;
+    const roofCap = new THREE.Mesh(roofCapGeo, podMats[i % podMats.length]);
+    roofCap.position.y = -1.15;
+    const glassCab = new THREE.Mesh(glassCabGeo, cabGlassMat);
+    glassCab.position.y = -1.78;
+    const glowCore = new THREE.Mesh(glowCoreGeo, warmGlowMat);
+    glowCore.position.y = -1.78;
+    const tub = new THREE.Mesh(tubGeo, podMats[i % podMats.length]);
+    tub.position.y = -2.62;
+    gondola.add(hanger, roofCap, glassCab, glowCore, tub);
+    mount.add(gondola);
+
+    wheelSpinner.add(mount);
+    cabins.push(gondola);
   }
   ferris.add(wheelSpinner);
   group.add(ferris);
@@ -770,9 +884,12 @@ export function buildWorldLandmarks() {
   group.add(pylonInst);
 
   function update(time, isNight = false, isLow = false) {
-    // Rotate Ferris wheel & keep cabins upright
+    // Rotate Ferris wheel & keep gondolas hanging upright with gentle wind sway
     wheelSpinner.rotation.z = time * 0.14;
-    for (const c of cabins) c.rotation.z = -wheelSpinner.rotation.z;
+    for (let i = 0; i < cabins.length; i++) {
+      cabins[i].rotation.z = -wheelSpinner.rotation.z + Math.sin(time * 1.4 + i) * 0.025;
+    }
+    ferrisLedMat.emissiveIntensity = isNight ? (2.2 + Math.sin(time * 4.5) * 0.6) : 0.45;
 
     // Brighten beacons & wheel at night
     warmGlowMat.emissiveIntensity = isNight ? 2.4 : 0.6;

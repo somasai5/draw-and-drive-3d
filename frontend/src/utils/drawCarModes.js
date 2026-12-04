@@ -789,9 +789,8 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
     } else if (c.type === 'billboard' && !c.hit) {
       if (r.speed > 7 && Math.hypot(r.x - c.x, r.z - c.z) < 4.5 && Math.abs(r.y - (c.y || 0)) < 5.0) {
         c.hit = true;
-        const pts = Math.round(150 * (r.carProfile?.carClass?.smashMult || 1));
-        state.stuntScore += pts;
-        state.lastStuntLabel = `💥 BILLBOARD SMASH +${pts}`;
+        state.stuntScore += 150;
+        state.lastStuntLabel = '💥 BILLBOARD SMASH +150';
         events.push({ type: 'smash_bonus' });
       }
     } else if (c.type === 'jumppad') {
@@ -835,9 +834,8 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
     } else if (c.type === 'glassgate' && !c.hit) {
       if (r.speed > 7 && Math.hypot(r.x - c.x, r.z - c.z) < 4.0 && Math.abs(r.y - (c.y || 0)) < 4.5) {
         c.hit = true;
-        const pts = Math.round(200 * (r.carProfile?.carClass?.smashMult || 1));
-        state.stuntScore += pts;
-        state.lastStuntLabel = `💎 GLASS SHATTER +${pts}`;
+        state.stuntScore += 200;
+        state.lastStuntLabel = '💎 GLASS SHATTER +200';
         events.push({ type: 'smash_bonus' });
       }
     } else if (c.type === 'crate' || c.type === 'cone' || c.type === 'hydrant') {
@@ -848,10 +846,9 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
         c.vx = r.vx * 1.25 + sideJitter;
         c.vy = 9 + Math.min(12, r.speed * 0.45);
         c.vz = r.vz * 1.25 - sideJitter;
-        const basePts = c.type === 'crate' ? 150 : c.type === 'hydrant' ? 100 : 75;
-        const pts = Math.round(basePts * (r.carProfile?.carClass?.smashMult || 1));
+        const pts = c.type === 'crate' ? 150 : c.type === 'hydrant' ? 100 : 75;
         state.stuntScore += pts;
-        state.lastStuntLabel = c.type === 'hydrant' ? `💦 HYDRANT +${pts}` : c.type === 'cone' ? `🚧 CONES +${pts}` : `SMASH +${pts}`;
+        state.lastStuntLabel = c.type === 'hydrant' ? '💦 HYDRANT +100' : c.type === 'cone' ? '🚧 CONES +75' : 'SMASH +150';
         events.push({ type: 'smash_bonus' });
       } else if (c.hit && (c.y > 0 || c.vy > 0)) {
         c.x += c.vx * safeDt;

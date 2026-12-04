@@ -302,36 +302,6 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
   rail.position.y = 0.32;
   root.add(rail);
 
-  // Custom 3D Livery (Twin Racing Stripes, Cyber Neon Blades, or GT #01 Plate)
-  const liveryId = carProfile?.liveryId || 'stripe';
-  if (liveryId === 'stripe') {
-    const roofStripeY = (carProfile.roofY || 1.1) + 0.33;
-    for (const sx of [-0.2, 0.2]) {
-      const topStripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 1.35), accentMat);
-      topStripe.position.set(sx, roofStripeY, 0.05);
-      const hoodStripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.03, 0.9), accentMat);
-      hoodStripe.position.set(sx, 0.72, frontZ + 0.45);
-      root.add(topStripe, hoodStripe);
-    }
-  } else if (liveryId === 'cyber') {
-    for (const sx of [-0.74, 0.74]) {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 1.85), accentMat);
-      blade.position.set(sx, 0.68, 0);
-      root.add(blade);
-    }
-  } else if (liveryId === 'number') {
-    const plateMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.35 });
-    for (const sx of [-0.74, 0.74]) {
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.36, 0.56), plateMat);
-      plate.position.set(sx, 0.72, 0.05);
-      const numBar = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.1), darkMat);
-      numBar.position.set(sx + (sx > 0 ? 0.01 : -0.01), 0.72, 0.12);
-      const numRing = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.22, 0.18), darkMat);
-      numRing.position.set(sx + (sx > 0 ? 0.01 : -0.01), 0.72, -0.08);
-      root.add(plate, numBar, numRing);
-    }
-  }
-
   // 4 Auto-mounted Alloy Wheels + recessed dark wheel-well housings
   const wellGeo = new THREE.CylinderGeometry(0.49, 0.49, 0.26, 16, 1, false, 0, Math.PI);
   wellGeo.rotateZ(Math.PI * 0.5);
