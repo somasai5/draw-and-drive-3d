@@ -203,14 +203,16 @@ export function buildWorldLandmarks() {
   const tubGeo = track(new THREE.CylinderGeometry(1.12, 0.88, 1.05, 8));
   const glassCabGeo = track(new THREE.CylinderGeometry(1.04, 1.04, 0.85, 8));
   const roofCapGeo = track(new THREE.ConeGeometry(1.3, 0.52, 8));
-  const glowCoreGeo = track(new THREE.BoxGeometry(0.75, 0.5, 0.75));
+  const glowCoreGeo = track(new THREE.BoxGeometry(0.46, 0.1, 0.46));
   const cabGlassMat = track(new THREE.MeshPhysicalMaterial({
-    color: '#0f172a',
-    roughness: 0.08,
-    metalness: 0.25,
+    color: '#93c5fd',
+    roughness: 0.06,
+    metalness: 0.15,
     clearcoat: 1.0,
     transparent: true,
-    opacity: 0.72,
+    opacity: 0.22,
+    depthWrite: false,
+    side: THREE.FrontSide,
   }));
   const podMats = ['#0ea5e9', '#f43f5e', '#f59e0b', '#10b981'].map((hex) =>
     track(new THREE.MeshStandardMaterial({ color: hex, roughness: 0.35, metalness: 0.25 }))
@@ -232,8 +234,9 @@ export function buildWorldLandmarks() {
     roofCap.position.y = -1.15;
     const glassCab = new THREE.Mesh(glassCabGeo, cabGlassMat);
     glassCab.position.y = -1.78;
+    glassCab.renderOrder = 2;
     const glowCore = new THREE.Mesh(glowCoreGeo, warmGlowMat);
-    glowCore.position.y = -1.78;
+    glowCore.position.y = -1.38;
     const tub = new THREE.Mesh(tubGeo, podMats[i % podMats.length]);
     tub.position.y = -2.62;
     gondola.add(hanger, roofCap, glassCab, glowCore, tub);
