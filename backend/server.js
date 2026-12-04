@@ -102,13 +102,28 @@ function handleSocketClose(ws, roomsMap = rooms) {
     send(partnerWs, { type: 'PARTNER_DISCONNECTED', message: 'Partner disconnected — waiting for reconnect…' });
   }
 
-  // Keep room alive for 60s so a dropped player can reconnect
+  // Keep waiting rooms alive for 10 min (mobile app switch) and active rooms for 60s
   if (!room.hostWs && !room.guestWs) {
     if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
-    room.cleanupTimer = setTimeout(() => roomsMap.delete(room.code), 60000);
+    const graceMs = room.status === 'waiting' ? 600000 : 60000;
+    room.cleanupTimer = setTimeout(() => roomsMap.delete(room.code), graceMs);
   }
   return true;
 }
+
+// Sweep abandoned rooms every 5 minutes
+const roomSweeperInterval = setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    const idleMs = now - (room.lastActivityAt || now);
+    const disconnected = !room.hostWs && !room.guestWs;
+    if (idleMs > 30 * 60 * 1000 || (disconnected && idleMs > 10 * 60 * 1000)) {
+      if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
+      rooms.delete(code);
+    }
+  }
+}, 5 * 60 * 1000);
+if (roomSweeperInterval.unref) roomSweeperInterval.unref();
 
 // Heartbeat every 10s to detect dead sockets
 const heartbeatInterval = setInterval(() => {
@@ -131,11 +146,17 @@ wss.on('connection', (ws) => {
     try { msg = JSON.parse(raw.toString()); } catch { return; }
     if (!msg || typeof msg.type !== 'string') return;
 
+    if (msg.type === 'PING') {
+      return send(ws, { type: 'PONG', clientTime: Number(msg.clientTime) || Date.now() });
+    }
+
     if (msg.type === 'CREATE_ROOM') {
       const code = genCode();
       const token = crypto.randomBytes(8).toString('hex');
       const room = {
         code,
+        status: 'waiting',
+        lastActivityAt: Date.now(),
         hostWs: ws,
         guestWs: null,
         hostToken: token,
@@ -171,6 +192,8 @@ wss.on('connection', (ws) => {
       room.guestWs = ws;
       room.guestToken = token;
       room.guestName = String(msg.name || 'Guest').slice(0, 18);
+      room.status = 'playing';
+      room.lastActivityAt = Date.now();
       ws.roomCode = code;
       ws.isHost = false;
       ws.playerToken = token;
@@ -216,6 +239,7 @@ wss.on('connection', (ws) => {
 
     const room = rooms.get(ws.roomCode);
     if (!room) return;
+    room.lastActivityAt = Date.now();
     const oppWs = ws.isHost ? room.guestWs : room.hostWs;
 
     if (msg.type === 'LEAVE_ROOM') {

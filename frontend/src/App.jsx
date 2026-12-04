@@ -10,6 +10,34 @@ const WS_URL = import.meta.env.VITE_WS_URL || (
     : 'ws://localhost:3001'
 );
 
+const SESSION_STORAGE_KEY = 'dc_online_session_v1';
+
+function readSavedSession() {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return { code: '', token: '' };
+    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return { code: '', token: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      code: typeof parsed?.code === 'string' ? parsed.code : '',
+      token: typeof parsed?.token === 'string' ? parsed.token : '',
+    };
+  } catch {
+    return { code: '', token: '' };
+  }
+}
+
+function saveSession(session) {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    if (session?.code && session?.token) {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    } else {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {}
+}
+
 export default function App() {
   const [mode, setMode] = useState('menu'); // 'menu' | 'waiting' | 'play'
   const [name, setName] = useState(() => `Driver_${Math.floor(100 + Math.random() * 900)}`);
@@ -24,19 +52,38 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(false);
   const [isHost, setIsHost] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
+  const [pingMs, setPingMs] = useState(null);
 
   const wsRef = useRef(null);
   const packetListenerRef = useRef(null);
-  const sessionRef = useRef({ code: '', token: '' });
+  const sessionRef = useRef(readSavedSession());
   const pendingOpenRef = useRef(null);
+  const msgQueueRef = useRef([]);
   const intentionalCloseRef = useRef(false);
   const reconnectTimerRef = useRef(null);
   const reconnectAttemptRef = useRef(0);
+  const lastMsgAtRef = useRef(Date.now());
+  const heartbeatRef = useRef(null);
 
   const clearReconnectTimer = () => {
     if (reconnectTimerRef.current) {
       clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = null;
+    }
+  };
+
+  const clearHeartbeat = () => {
+    if (heartbeatRef.current) {
+      clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
+  };
+
+  const flushQueue = (ws) => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    while (msgQueueRef.current.length > 0) {
+      const next = msgQueueRef.current.shift();
+      ws.send(JSON.stringify(next));
     }
   };
 
@@ -57,15 +104,35 @@ export default function App() {
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
     ws.onopen = () => {
+      lastMsgAtRef.current = Date.now();
+      clearHeartbeat();
+      heartbeatRef.current = setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (Date.now() - lastMsgAtRef.current > 35000) {
+          ws.close();
+          return;
+        }
+        ws.send(JSON.stringify({ type: 'PING', clientTime: Date.now() }));
+      }, 12000);
+
       const action = pendingOpenRef.current;
       pendingOpenRef.current = null;
       action?.(ws);
+      flushQueue(ws);
     };
     ws.onmessage = (ev) => {
+      lastMsgAtRef.current = Date.now();
       try {
         const msg = JSON.parse(ev.data);
+        if (msg.type === 'PONG') {
+          if (typeof msg.clientTime === 'number') {
+            setPingMs(Math.max(1, Date.now() - msg.clientTime));
+          }
+          return;
+        }
         if (msg.type === 'ROOM_CREATED') {
           sessionRef.current = { code: msg.code, token: msg.token || '' };
+          saveSession(sessionRef.current);
           setRoomCode(msg.code);
           setIsHost(true);
           setIsOnline(true);
@@ -76,6 +143,7 @@ export default function App() {
             code: msg.code || sessionRef.current.code,
             token: msg.token || sessionRef.current.token,
           };
+          saveSession(sessionRef.current);
           reconnectAttemptRef.current = 0;
           setOpponentName(msg.opponentName || 'Rival');
           setIsHost(Boolean(msg.isHost));
@@ -84,8 +152,13 @@ export default function App() {
           setMode('play');
         } else if (msg.type === 'RECONNECTED') {
           reconnectAttemptRef.current = 0;
+          setRoomCode(msg.code || sessionRef.current.code);
+          setIsHost(Boolean(msg.isHost));
+          if (msg.opponentName) setOpponentName(msg.opponentName);
           setIsOnline(true);
           setStatusMsg('');
+          setMode('play');
+          flushQueue(ws);
         } else if (msg.type === 'PARTNER_DISCONNECTED') {
           setStatusMsg(msg.message || 'Player disconnected — waiting for reconnect…');
           packetListenerRef.current?.(msg);
@@ -93,9 +166,15 @@ export default function App() {
           setStatusMsg('');
           packetListenerRef.current?.(msg);
         } else if (msg.type === 'ERROR') {
+          if (msg.message === 'Room expired' || msg.message === 'Invalid reconnect token') {
+            sessionRef.current = { code: '', token: '' };
+            saveSession(null);
+          }
           setStatusMsg(msg.message || 'Connection error');
         } else if (msg.type === 'ROOM_DISBANDED') {
           sessionRef.current = { code: '', token: '' };
+          saveSession(null);
+          msgQueueRef.current = [];
           intentionalCloseRef.current = true;
           setStatusMsg(msg.message || 'Other player left the room.');
           setIsOnline(false);
@@ -109,6 +188,7 @@ export default function App() {
     };
     ws.onerror = () => setStatusMsg('Could not reach multiplayer server. You can still play Solo!');
     ws.onclose = () => {
+      clearHeartbeat();
       if (wsRef.current === ws) wsRef.current = null;
       if (intentionalCloseRef.current) return;
       const { code, token } = sessionRef.current;
@@ -117,7 +197,8 @@ export default function App() {
         setStatusMsg('Connection lost. Return to hub or play Solo.');
         return;
       }
-      const delay = Math.min(8000, 1000 * (2 ** reconnectAttemptRef.current));
+      const jitter = Math.random() * 400;
+      const delay = Math.min(8000, 1000 * (1.35 ** reconnectAttemptRef.current) + jitter);
       reconnectAttemptRef.current += 1;
       setStatusMsg('Connection lost — reconnecting…');
       reconnectTimerRef.current = setTimeout(() => {
@@ -126,27 +207,60 @@ export default function App() {
     };
   };
 
-  useEffect(() => () => {
-    intentionalCloseRef.current = true;
-    clearReconnectTimer();
-    wsRef.current?.close();
+  useEffect(() => {
+    // Restore saved session after accidental reload
+    const saved = sessionRef.current;
+    if (saved.code && saved.token && !joinInput) {
+      connectWs((sock) => sock.send(JSON.stringify({ type: 'RECONNECT', code: saved.code, token: saved.token })));
+    }
+
+    const triggerImmediateReconnect = () => {
+      const { code, token } = sessionRef.current;
+      if (!code || !token || intentionalCloseRef.current) return;
+      if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+        reconnectAttemptRef.current = 0;
+        connectWs((sock) => sock.send(JSON.stringify({ type: 'RECONNECT', code, token })));
+      }
+    };
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible') triggerImmediateReconnect();
+    };
+    window.addEventListener('online', triggerImmediateReconnect);
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      window.removeEventListener('online', triggerImmediateReconnect);
+      document.removeEventListener('visibilitychange', onVis);
+      intentionalCloseRef.current = true;
+      clearReconnectTimer();
+      clearHeartbeat();
+      wsRef.current?.close();
+    };
   }, []);
 
   const sendPacket = (pkt) => {
+    const payload = { ...pkt, code: roomCode || sessionRef.current.code };
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ ...pkt, code: roomCode || sessionRef.current.code }));
+      wsRef.current.send(JSON.stringify(payload));
+    } else if (pkt.type !== 'DRAWCAR_POS' && msgQueueRef.current.length < 25) {
+      msgQueueRef.current.push(payload);
     }
   };
 
   const leaveRoom = () => {
     intentionalCloseRef.current = true;
     clearReconnectTimer();
+    clearHeartbeat();
+    msgQueueRef.current = [];
     sessionRef.current = { code: '', token: '' };
+    saveSession(null);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
     }
     wsRef.current?.close();
     wsRef.current = null;
+    setPingMs(null);
     setIsOnline(false);
     setMode('menu');
   };
@@ -223,7 +337,7 @@ export default function App() {
               )}
               <div style={{ marginTop: 10, fontSize: '0.78rem', color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <span className="hub-pulse-dot" aria-hidden="true" />
-                Waiting for another player to join…
+                Waiting for another player to join…{pingMs ? ` (${pingMs}ms)` : ''}
               </div>
             </div>
             <button type="button" className="hub-btn hub-btn--ghost" onClick={leaveRoom}>
