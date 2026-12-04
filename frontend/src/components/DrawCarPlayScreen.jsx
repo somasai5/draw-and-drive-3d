@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { decodeTrackCode, encodeTrackCode, safeGetItem } from '../utils/storage';
 import {
   addConstructPiece,
   autoDecorateCity,
@@ -175,7 +176,7 @@ export default function DrawCarPlayScreen({
   const [dayNightSpeed, setDayNightSpeed] = useState(0);
   const [weather, setWeather] = useState('clear');
   const [roadTheme, setRoadTheme] = useState('asphalt');
-  const [quality, setQuality] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('dc_quality_tier') : null) || 'high');
+  const [quality, setQuality] = useState(() => safeGetItem('dc_quality_tier', 'high') || 'high');
   const [showStats, setShowStats] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showCommunity, setShowCommunity] = useState(false);
@@ -478,6 +479,10 @@ export default function DrawCarPlayScreen({
         } else if (msg.action === 'remove' && msg.id != null) {
           st.constructs = st.constructs.filter((c) => c.id !== msg.id);
         }
+      } else if (msg.type === 'PARTNER_DISCONNECTED') {
+        showToast(msg.message || 'Partner disconnected — waiting for reconnect…');
+      } else if (msg.type === 'PARTNER_RECONNECTED') {
+        showToast('Partner reconnected!');
       }
     };
     return () => {
@@ -1412,7 +1417,7 @@ export default function DrawCarPlayScreen({
                         className="dc-pop-action"
                         onClick={() => {
                           try {
-                            const code = btoa(unescape(encodeURIComponent(JSON.stringify(stateRef.current.constructs || []))));
+                            const code = encodeTrackCode(stateRef.current.constructs || []);
                             navigator.clipboard?.writeText(code);
                             sounds.playLockIn();
                             showToast('Track code copied!');
@@ -1430,7 +1435,7 @@ export default function DrawCarPlayScreen({
                           const code = window.prompt('Paste Track Code:');
                           if (!code) return;
                           try {
-                            const parsed = JSON.parse(decodeURIComponent(escape(atob(code.trim()))));
+                            const parsed = decodeTrackCode(code);
                             if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('Empty');
                             loadBlueprint(stateRef.current, parsed);
                             rapierRef.current?.syncConstructs(stateRef.current.constructs);

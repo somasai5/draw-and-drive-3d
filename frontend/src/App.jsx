@@ -26,47 +26,128 @@ export default function App() {
 
   const wsRef = useRef(null);
   const packetListenerRef = useRef(null);
+  const sessionRef = useRef({ code: '', token: '' });
+  const pendingOpenRef = useRef(null);
+  const intentionalCloseRef = useRef(false);
+  const reconnectTimerRef = useRef(null);
+  const reconnectAttemptRef = useRef(0);
+
+  const clearReconnectTimer = () => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  };
 
   const connectWs = (onOpen) => {
+    intentionalCloseRef.current = false;
+    clearReconnectTimer();
+
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       onOpen(wsRef.current);
       return;
     }
+    if (wsRef.current && wsRef.current.readyState === WebSocket.CONNECTING) {
+      pendingOpenRef.current = onOpen;
+      return;
+    }
+
+    pendingOpenRef.current = onOpen;
     const ws = new WebSocket(WS_URL);
     wsRef.current = ws;
-    ws.onopen = () => onOpen(ws);
+    ws.onopen = () => {
+      const action = pendingOpenRef.current;
+      pendingOpenRef.current = null;
+      action?.(ws);
+    };
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'ROOM_CREATED') {
+          sessionRef.current = { code: msg.code, token: msg.token || '' };
           setRoomCode(msg.code);
           setIsHost(true);
           setIsOnline(true);
+          setStatusMsg('');
           setMode('waiting');
         } else if (msg.type === 'DRAWCAR_GAME_START') {
+          sessionRef.current = {
+            code: msg.code || sessionRef.current.code,
+            token: msg.token || sessionRef.current.token,
+          };
+          reconnectAttemptRef.current = 0;
           setOpponentName(msg.opponentName || 'Partner');
           setIsHost(Boolean(msg.isHost));
           setIsOnline(true);
+          setStatusMsg('');
           setMode('play');
+        } else if (msg.type === 'RECONNECTED') {
+          reconnectAttemptRef.current = 0;
+          setIsOnline(true);
+          setStatusMsg('');
+        } else if (msg.type === 'PARTNER_DISCONNECTED') {
+          setStatusMsg(msg.message || 'Partner disconnected — waiting for reconnect…');
+          packetListenerRef.current?.(msg);
+        } else if (msg.type === 'PARTNER_RECONNECTED') {
+          setStatusMsg('');
+          packetListenerRef.current?.(msg);
         } else if (msg.type === 'ERROR') {
           setStatusMsg(msg.message || 'Connection error');
         } else if (msg.type === 'ROOM_DISBANDED') {
-          setStatusMsg('Partner left the room.');
+          sessionRef.current = { code: '', token: '' };
+          intentionalCloseRef.current = true;
+          setStatusMsg(msg.message || 'Partner left the room.');
+          setIsOnline(false);
           setMode('menu');
         } else {
           packetListenerRef.current?.(msg);
         }
-      } catch {}
+      } catch (err) {
+        console.warn('Malformed WebSocket message:', err);
+      }
     };
     ws.onerror = () => setStatusMsg('Could not reach multiplayer server. You can still play Solo!');
+    ws.onclose = () => {
+      if (wsRef.current === ws) wsRef.current = null;
+      if (intentionalCloseRef.current) return;
+      const { code, token } = sessionRef.current;
+      if (!code || !token) return;
+      if (reconnectAttemptRef.current >= 6) {
+        setStatusMsg('Connection lost. Return to hub or play Solo.');
+        return;
+      }
+      const delay = Math.min(8000, 1000 * (2 ** reconnectAttemptRef.current));
+      reconnectAttemptRef.current += 1;
+      setStatusMsg('Connection lost — reconnecting…');
+      reconnectTimerRef.current = setTimeout(() => {
+        connectWs((sock) => sock.send(JSON.stringify({ type: 'RECONNECT', code, token })));
+      }, delay);
+    };
   };
 
-  useEffect(() => () => { wsRef.current?.close(); }, []);
+  useEffect(() => () => {
+    intentionalCloseRef.current = true;
+    clearReconnectTimer();
+    wsRef.current?.close();
+  }, []);
 
   const sendPacket = (pkt) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ ...pkt, code: roomCode }));
+      wsRef.current.send(JSON.stringify({ ...pkt, code: roomCode || sessionRef.current.code }));
     }
+  };
+
+  const leaveRoom = () => {
+    intentionalCloseRef.current = true;
+    clearReconnectTimer();
+    sessionRef.current = { code: '', token: '' };
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'LEAVE_ROOM' }));
+    }
+    wsRef.current?.close();
+    wsRef.current = null;
+    setIsOnline(false);
+    setMode('menu');
   };
 
   if (mode === 'play') {
@@ -78,11 +159,7 @@ export default function App() {
         isOnline={isOnline}
         packetListenerRef={packetListenerRef}
         onSendPacket={sendPacket}
-        onBackToHub={() => {
-          wsRef.current?.close();
-          setIsOnline(false);
-          setMode('menu');
-        }}
+        onBackToHub={leaveRoom}
       />
     );
   }
@@ -152,7 +229,7 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => { wsRef.current?.close(); setMode('menu'); }}
+              onClick={leaveRoom}
               style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: '#e2e8f0', cursor: 'pointer' }}
             >
               Cancel
@@ -195,7 +272,11 @@ export default function App() {
               />
               <button
                 type="button"
-                onClick={() => connectWs((ws) => ws.send(JSON.stringify({ type: 'JOIN_ROOM', code: joinInput.trim(), name })))}
+                onClick={() => connectWs((ws) => {
+                  const code = joinInput.trim().toUpperCase();
+                  sessionRef.current = { code, token: '' };
+                  ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
+                })}
                 style={{ padding: '10px 16px', borderRadius: 10, border: '1px solid rgba(56,189,248,0.5)', background: 'rgba(56,189,248,0.18)', color: '#38bdf8', fontWeight: 800, cursor: 'pointer' }}
               >
                 Join

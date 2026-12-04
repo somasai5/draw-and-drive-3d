@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { safeGetItem, safeSetItem } from './storage';
 
 export function detectLaptopDefault() {
   if (typeof window === 'undefined') return true;
@@ -90,13 +91,13 @@ const GFX_KEY = 'sk_gfx_quality';
 
 export function getGraphicsQuality() {
   if (typeof window === 'undefined') return 'high';
-  return localStorage.getItem(GFX_KEY) === 'eco' ? 'eco' : 'high';
+  return safeGetItem(GFX_KEY) === 'eco' ? 'eco' : 'high';
 }
 
 export function setGraphicsQuality(mode) {
   const next = mode === 'eco' ? 'eco' : 'high';
   if (typeof window !== 'undefined') {
-    localStorage.setItem(GFX_KEY, next);
+    safeSetItem(GFX_KEY, next);
     window.dispatchEvent(new CustomEvent('sk_gfx_change', { detail: next }));
   }
   return next;

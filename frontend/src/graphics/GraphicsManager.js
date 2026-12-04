@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
 import { QUALITY_PRESETS } from '../config/gameConfig';
+import { safeGetItem, safeSetItem } from '../utils/storage';
 
 const QUALITY_STORAGE_KEY = 'dc_quality_tier';
 
@@ -24,7 +25,7 @@ export class GraphicsManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    const saved = typeof window !== 'undefined' ? localStorage.getItem(QUALITY_STORAGE_KEY) : null;
+    const saved = safeGetItem(QUALITY_STORAGE_KEY);
     this.tier = QUALITY_PRESETS[saved] ? saved : 'high';
     this.renderScale = 1.0;
     this.dynamicScalingEnabled = true;
@@ -115,9 +116,7 @@ export class GraphicsManager {
   setTier(tierKey) {
     const q = QUALITY_PRESETS[tierKey] || QUALITY_PRESETS.high;
     this.tier = QUALITY_PRESETS[tierKey] ? tierKey : 'high';
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(QUALITY_STORAGE_KEY, this.tier);
-    }
+    safeSetItem(QUALITY_STORAGE_KEY, this.tier);
 
     this._applyPixelRatio();
 

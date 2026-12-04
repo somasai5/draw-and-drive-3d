@@ -1,10 +1,12 @@
+import { safeGetItem, safeSetItem } from './storage';
+
 // Native Web Audio Synthesizer for AAA Gaming SFX + Cute Audio Engine
 class SoundSystem {
   constructor() {
     this.ctx = null;
-    this.muted = localStorage.getItem('sk_muted') === 'true';
-    this.volume = parseFloat(localStorage.getItem('sk_vol') || '0.7');
-    this.musicEnabled = localStorage.getItem('sk_music') !== 'false';
+    this.muted = safeGetItem('sk_muted') === 'true';
+    this.volume = parseFloat(safeGetItem('sk_vol', '0.7') || '0.7');
+    this.musicEnabled = safeGetItem('sk_music') !== 'false';
     this._musicTimer = null;
     this._musicStep = 0;
     this._lastGear = 1;
@@ -57,7 +59,7 @@ class SoundSystem {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('sk_muted', this.muted);
+    safeSetItem('sk_muted', this.muted);
     if (this.muted) {
       this.stopCarAudio();
       this.stopMusic();
@@ -71,7 +73,7 @@ class SoundSystem {
 
   toggleMusic() {
     this.musicEnabled = !this.musicEnabled;
-    localStorage.setItem('sk_music', this.musicEnabled);
+    safeSetItem('sk_music', this.musicEnabled);
     if (!this.musicEnabled) this.stopMusic();
     return this.musicEnabled;
   }
@@ -152,7 +154,7 @@ class SoundSystem {
 
   setVolume(vol) {
     this.volume = Math.max(0, Math.min(1, vol));
-    localStorage.setItem('sk_vol', this.volume);
+    safeSetItem('sk_vol', this.volume);
     return this.volume;
   }
 
