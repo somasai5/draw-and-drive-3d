@@ -453,6 +453,7 @@ export class DrawCarArena3D {
     this.ferrisCamMode = 'inside';
     this.ferrisCamYaw = -0.35;
     this.ferrisCamPitch = -0.06;
+    this.ferrisSpeedMult = 1;
     this.setTimeOfDay('noon');
   }
 
@@ -1485,6 +1486,14 @@ export class DrawCarArena3D {
     return this.worldLandmarks?.getFerrisLowestCabinIndex?.() ?? 0;
   }
 
+  getFerrisPeakCabinIndex() {
+    return this.worldLandmarks?.getFerrisPeakCabinIndex?.() ?? 6;
+  }
+
+  setFerrisSpeed(mult = 1) {
+    this.ferrisSpeedMult = mult;
+  }
+
   getFerrisCabinAltitude(cabinIdx = 0) {
     if (!this.worldLandmarks?.getFerrisCabinWorldPos) return 4;
     return this.worldLandmarks.getFerrisCabinWorldPos(cabinIdx, this._ferrisPos).y;
@@ -2035,7 +2044,7 @@ export class DrawCarArena3D {
         this.waterNormalTex.offset.set(state.time * 0.035, state.time * -0.022);
       }
     }
-    this.worldLandmarks?.update(state.time, this.timeOfDay === 'night', this.qualityKey === 'low');
+    this.worldLandmarks?.update(state.time, this.timeOfDay === 'night', this.qualityKey === 'low', this.ferrisSpeedMult ?? 1);
 
     // Car water splash particles when driving through harbor water
     if (!photoMode && (p.z < -121 || p.x > 137) && p.y < 0.6 && p.speed > 4 && Math.random() < 0.65) {

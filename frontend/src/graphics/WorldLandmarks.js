@@ -886,9 +886,15 @@ export function buildWorldLandmarks() {
   pylonInst.computeBoundingSphere();
   group.add(pylonInst);
 
-  function update(time, isNight = false, isLow = false) {
-    // Rotate Ferris wheel & keep gondolas hanging upright with gentle wind sway
-    wheelSpinner.rotation.z = time * 0.14;
+  let wheelAngle = 0;
+  let lastWheelTime = null;
+
+  function update(time, isNight = false, isLow = false, ferrisSpeedMult = 1) {
+    // Rotate Ferris wheel smoothly with variable speed & keep gondolas upright with gentle wind sway
+    const dt = lastWheelTime == null ? 0 : Math.min(0.1, Math.max(0, time - lastWheelTime));
+    lastWheelTime = time;
+    wheelAngle += dt * 0.14 * ferrisSpeedMult;
+    wheelSpinner.rotation.z = wheelAngle;
     for (let i = 0; i < cabins.length; i++) {
       cabins[i].rotation.z = -wheelSpinner.rotation.z + Math.sin(time * 1.4 + i) * 0.025;
     }
@@ -1035,9 +1041,23 @@ export function buildWorldLandmarks() {
     return bestIdx;
   }
 
+  function getFerrisPeakCabinIndex() {
+    let bestIdx = 0;
+    let bestY = -Infinity;
+    for (let i = 0; i < cabins.length; i++) {
+      cabins[i].updateWorldMatrix(true, false);
+      const y = cabins[i].matrixWorld.elements[13];
+      if (y > bestY) {
+        bestY = y;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
   function dispose() {
     for (const d of disposables) d.dispose?.();
   }
 
-  return { group, update, checkStars, getFerrisCabinWorldPos, getFerrisLowestCabinIndex, dispose };
+  return { group, update, checkStars, getFerrisCabinWorldPos, getFerrisLowestCabinIndex, getFerrisPeakCabinIndex, dispose };
 }

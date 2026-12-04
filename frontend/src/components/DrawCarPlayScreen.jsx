@@ -193,6 +193,7 @@ export default function DrawCarPlayScreen({
   const [walkMode, setWalkMode] = useState(false);
   const [ferrisRide, setFerrisRide] = useState(false);
   const [ferrisCamMode, setFerrisCamMode] = useState('inside');
+  const [ferrisSpeed, setFerrisSpeed] = useState(1);
   const ferrisRideRef = useRef(false);
   const ferrisCabinRef = useRef(0);
   const ferrisDragRef = useRef({ active: false, lx: 0, ly: 0 });
@@ -2263,6 +2264,44 @@ export default function DrawCarPlayScreen({
                   type="button"
                   className="dc-tool-btn"
                   onClick={() => {
+                    const order = [1, 2, 0];
+                    const next = order[(order.indexOf(ferrisSpeed) + 1) % order.length];
+                    setFerrisSpeed(next);
+                    arenaRef.current?.setFerrisSpeed(next);
+                    sounds.playClick();
+                    showToast(next === 0 ? '⏸ Wheel Paused' : next === 2 ? '⚡ Wheel 2× Thrill' : '🎡 Wheel 1× Scenic');
+                  }}
+                >
+                  {ferrisSpeed === 0 ? '▶ Resume' : ferrisSpeed === 2 ? '⚡ 2×' : '⏸ 1×'}
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    ferrisCabinRef.current = arenaRef.current?.getFerrisPeakCabinIndex?.() ?? 6;
+                    sounds.playLockIn();
+                    showToast('🔼 Jumped to 33m Peak Cabin!');
+                  }}
+                >
+                  🔼 Peak
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    const order = ['noon', 'golden', 'sunset', 'night'];
+                    const next = order[(order.indexOf(timeOfDay) + 1) % order.length];
+                    setTimeOfDay(next);
+                    arenaRef.current?.setTimeOfDay(next);
+                    sounds.playClick();
+                  }}
+                >
+                  {timeOfDay === 'night' ? '🌙 Night' : timeOfDay === 'sunset' ? '🌇 Sunset' : timeOfDay === 'golden' ? '🌤 Gold' : '☀ Day'}
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
                     const fm = arenaRef.current?.cycleFerrisCam();
                     if (fm) {
                       setFerrisCamMode(fm);
@@ -2270,7 +2309,7 @@ export default function DrawCarPlayScreen({
                     }
                   }}
                 >
-                  👁 {ferrisCamMode === 'inside' ? 'Inside Cabin' : 'Panorama'} (C)
+                  👁 {ferrisCamMode === 'inside' ? 'Inside' : 'Orbit'} (C)
                 </button>
                 <button
                   type="button"
@@ -2289,7 +2328,7 @@ export default function DrawCarPlayScreen({
                   style={{ background: '#ef4444' }}
                   onClick={toggleFerrisRide}
                 >
-                  ✕ Exit Wheel (G)
+                  ✕ Exit (G)
                 </button>
               </div>
             </div>
