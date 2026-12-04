@@ -213,6 +213,7 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
   });
   winGeo.translate(0, 0, -0.68);
   winGeo.rotateY(Math.PI * 0.5);
+  winGeo.computeVertexNormals();
   const cabin = new THREE.Mesh(winGeo, glassMat);
   cabin.position.y = 0.34;
   root.add(cabin);
@@ -301,7 +302,10 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
   rail.position.y = 0.32;
   root.add(rail);
 
-  // 4 Auto-mounted Alloy Wheels (front pair inside steering pivots)
+  // 4 Auto-mounted Alloy Wheels + recessed dark wheel-well housings
+  const wellGeo = new THREE.CylinderGeometry(0.49, 0.49, 0.26, 16, 1, false, 0, Math.PI);
+  wellGeo.rotateZ(Math.PI * 0.5);
+  wellGeo.rotateX(Math.PI * 0.5);
   const wheels = [];
   const frontWheelPivots = [];
   for (const [idx, [wx, wz]] of [
@@ -310,6 +314,9 @@ export function buildDrawnCarMesh(carProfile, paintId = 'cobalt', { turret = fal
     [-0.92, -carProfile.rearAxle],
     [0.92, -carProfile.rearAxle],
   ].entries()) {
+    const well = new THREE.Mesh(wellGeo, darkMat);
+    well.position.set(wx * 0.84, 0.44, wz);
+    root.add(well);
     const w = createWheel(rubberMat, alloyMat, accentMat);
     if (idx < 2) {
       const pivot = new THREE.Group();

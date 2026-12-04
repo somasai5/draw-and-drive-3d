@@ -71,12 +71,12 @@ export class RapierVehicleWorld {
       RAPIER.RigidBodyDesc.dynamic()
         .setTranslation(0, 1.1, 8)
         .setLinearDamping(0.06)
-        .setAngularDamping(0.45)
+        .setAngularDamping(0.62)
     );
 
     const chassisCol = RAPIER.ColliderDesc.cuboid(0.88, 0.42, 1.85)
       .setMass(massKg)
-      .setCenterOfMass({ x: 0, y: -0.25, z: -0.12 })
+      .setCenterOfMass({ x: 0, y: -0.32, z: -0.1 })
       .setFriction(0.35)
       .setRestitution(0.08);
     this.world.createCollider(chassisCol, this.chassisBody);
@@ -97,13 +97,13 @@ export class RapierVehicleWorld {
 
     wheelPositions.forEach((wp, i) => {
       this.vehicle.addWheel(wp, dir, axle, 0.36, 0.44);
-      this.vehicle.setWheelMaxSuspensionTravel(i, 0.28);
-      this.vehicle.setWheelSuspensionStiffness(i, 38);
-      this.vehicle.setWheelSuspensionCompression(i, 4.4);
-      this.vehicle.setWheelSuspensionRelaxation(i, 5.0);
-      this.vehicle.setWheelMaxSuspensionForce(i, massKg * 28);
+      this.vehicle.setWheelMaxSuspensionTravel(i, 0.24);
+      this.vehicle.setWheelSuspensionStiffness(i, 42);
+      this.vehicle.setWheelSuspensionCompression(i, 5.4);
+      this.vehicle.setWheelSuspensionRelaxation(i, 6.2);
+      this.vehicle.setWheelMaxSuspensionForce(i, massKg * 30);
       this.vehicle.setWheelFrictionSlip(i, 2.3);
-      this.vehicle.setWheelSideFrictionStiffness(i, 1.4);
+      this.vehicle.setWheelSideFrictionStiffness(i, 1.45);
     });
   }
 
@@ -342,10 +342,12 @@ export class RapierVehicleWorld {
     const engineForce = throttle * mass * 16.5 * torqueFade * (boost ? 1.55 : 1.0);
     const brakeForce = Math.abs(throttle) < 0.05 ? mass * 0.45 : 0;
 
+    const baseSlip = state.weather === 'rain' ? 1.45 : 2.3;
+    const drifting = Boolean(input.handbrake) && speed > 6;
     for (let i = 0; i < 4; i++) {
       this.vehicle.setWheelEngineForce(i, engineForce);
       this.vehicle.setWheelBrake(i, brakeForce);
-      this.vehicle.setWheelFrictionSlip(i, state.weather === 'rain' ? 1.45 : 2.3);
+      this.vehicle.setWheelFrictionSlip(i, drifting && i >= 2 ? 0.92 : baseSlip);
     }
 
     // Extra forward push when boosting

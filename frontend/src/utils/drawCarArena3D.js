@@ -433,6 +433,9 @@ export class DrawCarArena3D {
     if (this.trafficCars) this.trafficCars.forEach((t) => this.gfx.setupObject(t.mesh));
     this.tmpColor2 = new THREE.Color();
     this._tmpSunDir = new THREE.Vector3();
+    this._camRaycaster = new THREE.Raycaster();
+    this._camOrigin = new THREE.Vector3();
+    this._camDir = new THREE.Vector3();
     this.setTimeOfDay('noon');
   }
 
@@ -1398,6 +1401,23 @@ export class DrawCarArena3D {
     }
   }
 
+  _clampCameraOcclusion(ox, oy, oz, camVec) {
+    if (!this._camRaycaster || !this.constructGroup?.children?.length) return;
+    this._camOrigin.set(ox, oy, oz);
+    this._camDir.subVectors(camVec, this._camOrigin);
+    const dist = this._camDir.length();
+    if (dist < 0.8) return;
+    this._camDir.divideScalar(dist);
+    this._camRaycaster.set(this._camOrigin, this._camDir);
+    this._camRaycaster.near = 0.4;
+    this._camRaycaster.far = dist;
+    const hits = this._camRaycaster.intersectObjects(this.constructGroup.children, true);
+    if (hits.length > 0 && hits[0].distance < dist - 0.25) {
+      const safeDist = Math.max(1.1, hits[0].distance - 0.35);
+      camVec.copy(this._camOrigin).addScaledVector(this._camDir, safeDist);
+    }
+  }
+
   cycleDriveCam() {
     const modes = ['chase', 'far', 'hood'];
     const idx = modes.indexOf(this.driveCamMode);
@@ -1823,9 +1843,9 @@ export class DrawCarArena3D {
         this.scene.add(this.oppCarMesh);
       }
       this.oppCarMesh.visible = true;
-      const oppAlpha = 1 - Math.exp(-16 * safeDt);
+      const oppAlpha = 1 - Math.exp(-12 * safeDt);
       const dtSincePacket = opponent.lastPacketAt
-        ? Math.min(0.25, Math.max(0, (performance.now() - opponent.lastPacketAt) / 1000))
+        ? Math.min(0.18, Math.max(0, (performance.now() - opponent.lastPacketAt) / 1000))
         : 0;
       const predX = (opponent.x || 0) + (opponent.vx || 0) * dtSincePacket;
       const predZ = (opponent.z || 0) + (opponent.vz || 0) * dtSincePacket;
@@ -2211,6 +2231,7 @@ export class DrawCarArena3D {
           walker.z - fwdZ * horizDist + rightZ * shoulderOff
         );
         this._tmpTargetLook.set(walker.x + fwdX * 3.0 + rightX * shoulderOff * 0.5, walker.y + 1.38, walker.z + fwdZ * 3.0 + rightZ * shoulderOff * 0.5);
+        this._clampCameraOcclusion(walker.x, walker.y + 1.45, walker.z, this._tmpTargetPos);
         this.camPos.lerp(this._tmpTargetPos, posAlpha);
         this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 0.9);
         this.camLook.lerp(this._tmpTargetLook, lookAlpha);
@@ -2242,6 +2263,9 @@ export class DrawCarArena3D {
       const lookAlpha = 1 - Math.exp(-CAMERA_CONFIG.driveLookDamping * safeDt);
       this._tmpTargetPos.set(p.x - fwdX * dist, p.y + height, p.z - fwdZ * dist);
       this._tmpTargetLook.set(p.x + fwdX * lookFwd, p.y + 0.9, p.z + fwdZ * lookFwd);
+      if (this.driveCamMode !== 'hood') {
+        this._clampCameraOcclusion(p.x, p.y + 1.15, p.z, this._tmpTargetPos);
+      }
       this.camPos.lerp(this._tmpTargetPos, posAlpha);
       this.camPos.y = Math.max(this.camPos.y, getTerrainHeightAt(this.camPos.x, this.camPos.z) + 1.4);
       this.camLook.lerp(this._tmpTargetLook, lookAlpha);

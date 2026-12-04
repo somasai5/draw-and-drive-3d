@@ -699,12 +699,24 @@ export default function DrawCarPlayScreen({
         }
         w.vy -= 22 * rawDt;
         w.y += w.vy * rawDt;
+        const wasGrounded = w.grounded;
         const surf = sampleSurfaceAt(st.constructs, w.x, w.z, w.y);
         const groundY = Math.max(getTerrainHeightAt(w.x, w.z), surf.y);
         if (w.y <= groundY) {
+          if (!wasGrounded && w.vy < -4.5) {
+            sounds.playClick();
+            triggerHaptic(10);
+          }
           w.y = groundY;
           w.vy = 0;
           w.grounded = true;
+        }
+        if (w.grounded && w.speed > 1.2) {
+          w.stepAcc = (w.stepAcc || 0) + w.speed * rawDt;
+          if (w.stepAcc >= (w.sprinting ? 2.4 : 1.9)) {
+            w.stepAcc = 0;
+            sounds.playClick();
+          }
         }
         if (w.sprinting && w.grounded && w.speed > 8 && Math.random() < 0.22) {
           arena.triggerImpactVfx(w.x, w.y + 0.08, w.z, '#cbd5e1', 1);

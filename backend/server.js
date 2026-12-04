@@ -39,7 +39,15 @@ app.get('/api/tracks', (_req, res) => {
   res.json({ tracks: readCommunityTracks() });
 });
 
+const publishCooldowns = new Map();
+
 app.post('/api/tracks', (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || 'anon';
+  const now = Date.now();
+  if (now - (publishCooldowns.get(ip) || 0) < 10000) {
+    return res.status(429).json({ error: 'Please wait a few seconds before publishing again' });
+  }
+  publishCooldowns.set(ip, now);
   const rawName = String(req.body?.name || '').trim().slice(0, 36);
   const rawAuthor = String(req.body?.author || 'Builder').trim().slice(0, 20);
   const rawPieces = Array.isArray(req.body?.pieces) ? req.body.pieces : [];
@@ -322,7 +330,11 @@ wss.on('connection', (ws) => {
         send(room.hostWs, out);
         send(room.guestWs, out);
       } else if (action === 'sculpt') {
+        const now = Date.now();
+        if (now - (ws.lastSculptAt || 0) < 55) return;
+        ws.lastSculptAt = now;
         if (!Array.isArray(room.sculpts)) room.sculpts = [];
+        if (room.sculpts.length >= 160) room.sculpts.shift();
         const stamp = {
           x: finiteNum(msg.x, 0, -900, 900),
           z: finiteNum(msg.z, 0, -900, 900),

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import DrawCarScreen from './components/DrawCarScreen';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import HomeScene3D from './components/HomeScene3D';
 import { CAR_PAINTS } from './utils/drawCarGeometry';
 import './App.css';
+
+const DrawCarScreen = lazy(() => import('./components/DrawCarScreen'));
 
 const WS_URL = import.meta.env.VITE_WS_URL || (
   typeof window !== 'undefined'
@@ -271,15 +272,25 @@ export default function App() {
 
   if (mode === 'play') {
     return (
-      <DrawCarScreen
-        playerName={name}
-        opponentName={opponentName}
-        isHost={isHost}
-        isOnline={isOnline}
-        packetListenerRef={packetListenerRef}
-        onSendPacket={sendPacket}
-        onBackToHub={leaveRoom}
-      />
+      <Suspense
+        fallback={(
+          <div className="hub-shell" style={{ display: 'grid', placeItems: 'center', color: '#e2e8f0' }}>
+            <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '0.95rem', letterSpacing: '0.04em' }}>
+              ⚡ Loading 3D Garage & World…
+            </div>
+          </div>
+        )}
+      >
+        <DrawCarScreen
+          playerName={name}
+          opponentName={opponentName}
+          isHost={isHost}
+          isOnline={isOnline}
+          packetListenerRef={packetListenerRef}
+          onSendPacket={sendPacket}
+          onBackToHub={leaveRoom}
+        />
+      </Suspense>
     );
   }
 
