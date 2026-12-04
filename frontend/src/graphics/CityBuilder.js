@@ -73,17 +73,35 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
         totalEmissiveRadiance += vec3(0.98, 0.76, 0.35) * eWin * step(0.74, eHash) * uNightGlow;`
       );
   };
-  group.userData.setNightGlow = (v) => { uNightGlow.value = v; };
+  const storefrontMat = new THREE.MeshStandardMaterial({
+    color: '#fef3c7',
+    emissive: '#f59e0b',
+    emissiveIntensity: 0.45,
+    roughness: 0.25,
+    metalness: 0.15,
+  });
+  group.userData.setNightGlow = (v) => {
+    uNightGlow.value = v;
+    storefrontMat.emissiveIntensity = 0.25 + v * 1.1;
+  };
 
   const bodies = new THREE.InstancedMesh(bodyGeo, cleanFacadeMat, count);
   const podiums = new THREE.InstancedMesh(podiumGeo, concreteMat, count);
   const crowns = new THREE.InstancedMesh(crownGeo, steelMat, count);
+  const spires = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.45, 1, 6), steelMat, count);
+  const hvacUnits = new THREE.InstancedMesh(bodyGeo, steelMat, count);
+  const storefronts = new THREE.InstancedMesh(bodyGeo, storefrontMat, count);
+  const dtSidewalks = new THREE.InstancedMesh(bodyGeo, concreteMat, 75);
 
   bodies.receiveShadow = true;
   podiums.receiveShadow = true;
 
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
+  let spireIdx = 0;
+  let hvacIdx = 0;
+  let storeIdx = 0;
+  let dtSwIdx = 0;
 
   for (let i = 0; i < count; i++) {
     const r1 = seeded(i, 1.3);
@@ -138,19 +156,67 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
     dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();
     crowns.setMatrixAt(i, dummy.matrix);
+
+    // 4) Ground-level illuminated storefront band
+    dummy.position.set(bx, 1.9, bz);
+    dummy.scale.set(w * 1.11, 1.45, d * 1.11);
+    dummy.rotation.set(0, yaw, 0);
+    dummy.updateMatrix();
+    storefronts.setMatrixAt(storeIdx++, dummy.matrix);
+
+    // 5) Rooftop spire on tall towers OR HVAC unit on mid-rise
+    if (h > 42) {
+      const spireH = 8 + r2 * 10;
+      dummy.position.set(bx, h + crownH + spireH * 0.5, bz);
+      dummy.scale.set(1, spireH, 1);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      spires.setMatrixAt(spireIdx++, dummy.matrix);
+    } else {
+      dummy.position.set(bx + (r1 - 0.5) * w * 0.3, h + crownH + 0.7, bz + (r2 - 0.5) * d * 0.3);
+      dummy.scale.set(w * 0.24, 1.4, d * 0.24);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      hvacUnits.setMatrixAt(hvacIdx++, dummy.matrix);
+    }
+
+    // 6) Paved sidewalk apron under bay-side downtown buildings
+    if (i < 75) {
+      dummy.position.set(bx, 0.16, bz);
+      dummy.scale.set(w + 5.5, 0.32, d + 5.5);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.updateMatrix();
+      dtSidewalks.setMatrixAt(dtSwIdx++, dummy.matrix);
+    }
   }
 
   bodies.instanceMatrix.needsUpdate = true;
   if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
   podiums.instanceMatrix.needsUpdate = true;
   crowns.instanceMatrix.needsUpdate = true;
+  spires.count = spireIdx;
+  spires.instanceMatrix.needsUpdate = true;
+  hvacUnits.count = hvacIdx;
+  hvacUnits.instanceMatrix.needsUpdate = true;
+  storefronts.count = storeIdx;
+  storefronts.instanceMatrix.needsUpdate = true;
+  dtSidewalks.count = dtSwIdx;
+  dtSidewalks.instanceMatrix.needsUpdate = true;
   bodies.computeBoundingSphere();
   podiums.computeBoundingSphere();
   crowns.computeBoundingSphere();
+  spires.computeBoundingSphere();
+  hvacUnits.computeBoundingSphere();
+  storefronts.computeBoundingSphere();
+  dtSidewalks.computeBoundingSphere();
 
   group.add(podiums);
   group.add(bodies);
   group.add(crowns);
+  group.add(spires);
+  group.add(hvacUnits);
+  group.add(storefronts);
+  group.add(dtSidewalks);
 
   // Paved city street pads & sidewalks underneath the surrounding Downtown & West districts
   const roadSlabMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.9, metalness: 0.06 });
