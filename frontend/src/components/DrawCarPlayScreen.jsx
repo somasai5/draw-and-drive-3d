@@ -229,6 +229,10 @@ export default function DrawCarPlayScreen({
   const [showHelp, setShowHelp] = useState(false);
   const [showCommunity, setShowCommunity] = useState(false);
   const [communityTracks, setCommunityTracks] = useState([]);
+  const [communityLoading, setCommunityLoading] = useState(false);
+  const [communityError, setCommunityError] = useState('');
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishName, setPublishName] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
@@ -1979,38 +1983,77 @@ export default function DrawCarPlayScreen({
                   <button
                     type="button"
                     className="dc-tool-btn"
-                    onClick={async () => {
-                      const name = window.prompt('Name your track to publish:', `City #${Math.floor(100 + Math.random() * 900)}`);
-                      if (!name) return;
-                      try {
-                        const res = await fetch('/api/tracks', {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json' },
-                          body: JSON.stringify({ name, author: playerName, pieces: stateRef.current.constructs }),
-                        });
-                        const data = await res.json();
-                        if (!res.ok) throw new Error(data.error || 'Publish failed');
-                        sounds.playSparkle();
-                        showToast(`🌐 Published "${data.track.name}"!`);
-                      } catch (err) {
-                        showToast(err.message || 'Could not publish track');
-                      }
+                    onClick={() => {
+                      sounds.playClick();
+                      setPublishName(`City #${Math.floor(100 + Math.random() * 900)}`);
+                      setPublishOpen((p) => !p);
                     }}
                   >
                     🌐 Publish
                   </button>
+                  {publishOpen && (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <input
+                        type="text"
+                        value={publishName}
+                        onChange={(e) => setPublishName(e.target.value)}
+                        placeholder="Track name…"
+                        aria-label="Publish track name"
+                        style={{
+                          width: 120,
+                          padding: '4px 8px',
+                          borderRadius: 8,
+                          border: '1px solid rgba(56,189,248,0.45)',
+                          background: 'rgba(15,23,42,0.9)',
+                          color: '#f8fafc',
+                          fontSize: '0.72rem',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="dc-drive-cta"
+                        style={{ padding: '4px 10px' }}
+                        onClick={async () => {
+                          const trimmed = publishName.trim();
+                          if (!trimmed) return;
+                          try {
+                            const res = await fetch('/api/tracks', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ name: trimmed, author: playerName, pieces: stateRef.current.constructs }),
+                            });
+                            const data = await res.json();
+                            if (!res.ok) throw new Error(data.error || 'Publish failed');
+                            setPublishOpen(false);
+                            sounds.playSparkle();
+                            showToast(`🌐 Published "${data.track.name}"!`);
+                          } catch (err) {
+                            showToast(err.message || 'Could not publish track');
+                          }
+                        }}
+                      >
+                        Post
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     className="dc-tool-btn"
                     onClick={async () => {
                       sounds.playClick();
                       setShowCommunity(true);
+                      setCommunityLoading(true);
+                      setCommunityError('');
                       try {
                         const res = await fetch('/api/tracks');
+                        if (!res.ok) throw new Error('Could not load community tracks');
                         const data = await res.json();
                         setCommunityTracks(Array.isArray(data.tracks) ? data.tracks : []);
-                      } catch {
+                      } catch (err) {
                         setCommunityTracks([]);
+                        setCommunityError(err.message || 'Could not load community tracks');
+                      } finally {
+                        setCommunityLoading(false);
                       }
                     }}
                   >
@@ -2284,6 +2327,8 @@ export default function DrawCarPlayScreen({
         {showCommunity && (
           <CommunityModal
             communityTracks={communityTracks}
+            loading={communityLoading}
+            error={communityError}
             isOnline={isOnline}
             onSendPacket={onSendPacket}
             stateRef={stateRef}

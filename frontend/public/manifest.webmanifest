@@ -1,0 +1,10 @@
+{
+  "name": "Draw & Drive 3D",
+  "short_name": "Draw & Drive",
+  "description": "Sketch your own 3D car, build a city, and drive solo or online.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#040711",
+  "theme_color": "#0ea5e9"
+}

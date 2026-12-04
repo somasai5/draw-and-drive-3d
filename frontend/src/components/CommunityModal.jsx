@@ -4,6 +4,8 @@ import { sounds } from '../utils/audio';
 
 export default function CommunityModal({
   communityTracks,
+  loading = false,
+  error = '',
   isOnline,
   onSendPacket,
   stateRef,
@@ -18,7 +20,15 @@ export default function CommunityModal({
           <strong id="dc-comm-title" style={{ color: '#38bdf8', fontSize: '1rem' }}>🗂️ Community Tracks</strong>
           <button type="button" className="dc-tab-btn" onClick={onClose}>✕ Close</button>
         </div>
-        {communityTracks.length === 0 ? (
+        {loading ? (
+          <p style={{ color: '#94a3b8', fontSize: '0.84rem', margin: '12px 0' }}>
+            ⏳ Loading community tracks…
+          </p>
+        ) : error ? (
+          <p role="status" style={{ color: '#fca5a5', fontSize: '0.84rem', margin: '12px 0' }}>
+            {error}
+          </p>
+        ) : communityTracks.length === 0 ? (
           <p style={{ color: '#94a3b8', fontSize: '0.84rem', margin: '12px 0' }}>
             No community tracks published yet — click 🌐 Publish to share yours!
           </p>
