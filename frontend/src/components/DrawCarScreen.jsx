@@ -23,6 +23,8 @@ export default function DrawCarScreen({
   const [prevStroke, setPrevStroke] = useState(() => STARTER_STROKES.coupe);
   const [showGuide, setShowGuide] = useState(true);
   const [paintId, setPaintId] = useState('cobalt');
+  const [presetKey, setPresetKey] = useState('coupe');
+  const [muted, setMuted] = useState(() => sounds.isMuted());
   const [carProfile, setCarProfile] = useState(() => buildCarProfileFromStroke(STARTER_STROKES.coupe));
   const [playMode, setPlayMode] = useState(null); // null | 'asphalt' | 'robots'
   const [errorMsg, setErrorMsg] = useState('');
@@ -180,6 +182,7 @@ export default function DrawCarScreen({
       triggerHaptic(12);
       setPrevStroke(stroke);
       setStroke(pts);
+      setPresetKey('custom');
       setCarProfile(built);
       setErrorMsg('');
     } else {
@@ -218,31 +221,36 @@ export default function DrawCarScreen({
               onBackToHub?.();
             }}
           >
-            ← Hub
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M19 12H5" /><path d="M12 19l-7-7 7-7" />
+            </svg>
+            Hub
           </button>
           <button
             type="button"
-            className="drawcar-pill"
+            className={`drawcar-pill ${presetKey === 'coupe' ? 'drawcar-pill--active' : ''}`}
             onClick={() => {
               sounds.playClick();
+              setPresetKey('coupe');
               setStroke(STARTER_STROKES.coupe);
               setCarProfile(buildCarProfileFromStroke(STARTER_STROKES.coupe));
               setErrorMsg('');
             }}
           >
-            🏎️ Coupe
+            Coupe
           </button>
           <button
             type="button"
-            className="drawcar-pill"
+            className={`drawcar-pill ${presetKey === 'truck' ? 'drawcar-pill--active' : ''}`}
             onClick={() => {
               sounds.playClick();
+              setPresetKey('truck');
               setStroke(STARTER_STROKES.truck);
               setCarProfile(buildCarProfileFromStroke(STARTER_STROKES.truck));
               setErrorMsg('');
             }}
           >
-            🚙 Truck
+            Truck
           </button>
         </div>
 
@@ -252,7 +260,7 @@ export default function DrawCarScreen({
               <button
                 key={p.id}
                 type="button"
-                aria-label={`Select ${p.label || p.id} paint`}
+                aria-label={`Select ${p.name || p.id} paint`}
                 aria-pressed={paintId === p.id}
                 className={`drawcar-paint ${paintId === p.id ? 'is-selected' : ''}`}
                 style={{ background: p.hex }}
@@ -264,6 +272,14 @@ export default function DrawCarScreen({
               />
             ))}
           </div>
+          <button
+            type="button"
+            className="drawcar-pill"
+            aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+            onClick={() => setMuted(sounds.toggleMute())}
+          >
+            {muted ? 'Muted' : 'Sound'}
+          </button>
         </div>
       </header>
 
@@ -271,7 +287,7 @@ export default function DrawCarScreen({
         {/* Left: Freehand Draw Pad */}
         <div className="drawcar-pane">
           <div className="drawcar-pane-label">
-            ✏️ Draw any car shape here (front faces right →)
+            Sketch Side Profile (Front →)
           </div>
           <canvas
             ref={padRef}
@@ -304,12 +320,21 @@ export default function DrawCarScreen({
           onPointerCancel={() => { orbitRef.current.active = false; }}
         >
           <div ref={stage3DRef} style={{ width: '100%', height: '100%' }} />
-          <div className="drawcar-pane-label">✨ Live 3D Car Preview (drag to spin)</div>
+          <div className="drawcar-pane-label">Live 3D Garage (Drag to Orbit)</div>
           {carProfile.valid && (
             <div className="drawcar-stats-chip">
-              <span>⚡ Speed: {carProfile.stats.topSpeed}</span>
-              <span>🛡️ Armor: {carProfile.stats.armor}</span>
-              <span>⚖️ {carProfile.stats.massKg} kg</span>
+              <div className="drawcar-stat-item">
+                <div className="drawcar-stat-top"><span>Speed</span><span>{carProfile.stats.topSpeed}</span></div>
+                <div className="drawcar-stat-bar"><div className="drawcar-stat-fill" style={{ width: `${Math.min(100, carProfile.stats.topSpeed)}%` }} /></div>
+              </div>
+              <div className="drawcar-stat-item">
+                <div className="drawcar-stat-top"><span>Armor</span><span>{carProfile.stats.armor}</span></div>
+                <div className="drawcar-stat-bar"><div className="drawcar-stat-fill" style={{ width: `${Math.min(100, carProfile.stats.armor)}%`, background: 'linear-gradient(90deg, #10b981, #34d399)' }} /></div>
+              </div>
+              <div className="drawcar-stat-item">
+                <div className="drawcar-stat-top"><span>Mass</span><span>{carProfile.stats.massKg}kg</span></div>
+                <div className="drawcar-stat-bar"><div className="drawcar-stat-fill" style={{ width: `${Math.min(100, Math.round((carProfile.stats.massKg / 2400) * 100))}%`, background: 'linear-gradient(90deg, #f59e0b, #fde047)' }} /></div>
+              </div>
             </div>
           )}
         </div>
@@ -345,12 +370,14 @@ export default function DrawCarScreen({
             onClick={() => {
               sounds.playClick();
               setStroke(prevStroke);
+              setPresetKey('custom');
               setCarProfile(buildCarProfileFromStroke(prevStroke));
               setErrorMsg('');
             }}
           >
-            ↩ Revert
+            Revert
           </button>
+          <span className="drawcar-hint-text">Draw one smooth outline from rear to front</span>
         </div>
 
         <div className="drawcar-group">
@@ -364,7 +391,7 @@ export default function DrawCarScreen({
               setPlayMode('asphalt');
             }}
           >
-            🏁 DRIVE & BUILD CITY
+            Drive &amp; Build City →
           </button>
         </div>
       </footer>

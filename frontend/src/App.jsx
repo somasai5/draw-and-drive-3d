@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import DrawCarScreen from './components/DrawCarScreen';
+import './App.css';
 
 const WS_URL = import.meta.env.VITE_WS_URL || (
   typeof window !== 'undefined'
@@ -165,135 +166,160 @@ export default function App() {
   }
 
   return (
-    <div style={{
-      minHeight: '100dvh',
-      display: 'grid',
-      placeItems: 'center',
-      padding: 'max(16px, env(safe-area-inset-top, 16px)) max(16px, env(safe-area-inset-right, 16px)) max(16px, env(safe-area-inset-bottom, 16px)) max(16px, env(safe-area-inset-left, 16px))',
-      overscrollBehavior: 'none',
-      background: 'radial-gradient(circle at top, #0f172a 0%, #040711 70%)',
-      boxSizing: 'border-box',
-    }}>
-      <div style={{
-        width: '100%',
-        maxWidth: 440,
-        padding: 24,
-        borderRadius: 20,
-        background: 'rgba(15, 23, 42, 0.88)',
-        border: '1px solid rgba(56, 189, 248, 0.35)',
-        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.6)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 14,
-      }}>
-        <img
-          src="/art/drawcar_hero.jpg"
-          alt="Draw & Drive 3D"
-          onError={(e) => { e.currentTarget.style.display = 'none'; }}
-          style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12, background: '#0b1120' }}
-        />
-        <h1 style={{ margin: 0, fontSize: '1.5rem', color: '#38bdf8' }}>🏎️ Draw & Drive 3D</h1>
-        <p style={{ margin: 0, fontSize: '0.88rem', color: '#94a3b8' }}>
-          Sketch any 3D car, build stunt cities together, and drive with infinite time.
+    <div className="hub-shell">
+      <main className="hub-card">
+        <div className="hub-hero">
+          <img
+            src="/art/drawcar_hero.jpg"
+            alt="Draw & Drive 3D"
+            className="hub-hero-img"
+            onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          />
+          <div className="hub-hero-scrim">
+            <span className="hub-badge">3D Car Sketch & Stunt City</span>
+            <h1 className="hub-title">Draw &amp; Drive 3D</h1>
+          </div>
+        </div>
+
+        <p className="hub-subtitle">
+          Sketch any custom 3D car, sculpt stunt cities, and drive free-roam solo or online.
         </p>
 
         {mode === 'waiting' ? (
           <>
-            <div style={{ padding: 14, borderRadius: 12, background: 'rgba(56,189,248,0.1)', border: '1px solid rgba(56,189,248,0.25)', textAlign: 'center' }}>
-              <div style={{ fontSize: '0.75rem', color: '#94a3b8', letterSpacing: '0.08em' }}>SHARE ROOM CODE</div>
-              <div style={{ fontSize: '1.9rem', fontWeight: 900, letterSpacing: '0.16em', color: '#fde047', margin: '4px 0' }}>{roomCode}</div>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}>
+            <div className="hub-wait-box">
+              <div className="hub-field-label" style={{ marginBottom: 2 }}>Share Room Code</div>
+              <div className="hub-room-code">{roomCode}</div>
+              <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 10, flexWrap: 'wrap' }}>
                 <button
                   type="button"
+                  className="hub-btn hub-btn--join"
                   onClick={() => {
                     navigator.clipboard?.writeText(roomCode);
                     setCopiedMsg('Code copied!');
                     setTimeout(() => setCopiedMsg(''), 1800);
                   }}
-                  style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(56,189,248,0.45)', background: 'rgba(56,189,248,0.16)', color: '#bae6fd', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
                 >
-                  📋 Copy Code
+                  Copy Code
                 </button>
                 <button
                   type="button"
+                  className="hub-btn hub-btn--join"
+                  style={{ borderColor: 'rgba(16,185,129,0.5)', background: 'rgba(16,185,129,0.16)', color: '#a7f3d0' }}
                   onClick={() => {
                     const url = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
                     navigator.clipboard?.writeText(url);
                     setCopiedMsg('Invite link copied!');
                     setTimeout(() => setCopiedMsg(''), 1800);
                   }}
-                  style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(16,185,129,0.45)', background: 'rgba(16,185,129,0.16)', color: '#a7f3d0', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}
                 >
-                  🔗 Copy Invite Link
+                  Copy Invite Link
                 </button>
               </div>
-              {copiedMsg && <div role="status" aria-live="polite" style={{ marginTop: 6, fontSize: '0.76rem', color: '#34d399', fontWeight: 700 }}>{copiedMsg}</div>}
-              <div style={{ marginTop: 8, fontSize: '0.74rem', color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
+              {copiedMsg && (
+                <div role="status" aria-live="polite" style={{ marginTop: 8, fontSize: '0.78rem', color: '#34d399', fontWeight: 700 }}>
+                  {copiedMsg}
+                </div>
+              )}
+              <div style={{ marginTop: 10, fontSize: '0.78rem', color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                <span className="hub-pulse-dot" aria-hidden="true" />
                 Waiting for another player to join…
               </div>
             </div>
-            <button
-              type="button"
-              onClick={leaveRoom}
-              style={{ minHeight: 44, padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: '#e2e8f0', cursor: 'pointer', fontWeight: 600 }}
-            >
+            <button type="button" className="hub-btn hub-btn--ghost" onClick={leaveRoom}>
               Cancel
             </button>
           </>
         ) : (
           <>
-            <input
-              aria-label="Your driver name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={18}
-              placeholder="Your driver name"
-              style={{ minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.22)', background: '#090d1a', color: '#f8fafc', fontSize: '0.92rem' }}
-            />
+            <div className="hub-features" aria-hidden="true">
+              <div className="hub-feature-pill">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+                </svg>
+                <span>Sketch Car</span>
+              </div>
+              <div className="hub-feature-pill">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M3 21h18M5 21V7l7-4 7 4v14" />
+                </svg>
+                <span>Build City</span>
+              </div>
+              <div className="hub-feature-pill">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" />
+                </svg>
+                <span>Infinite Free-Roam</span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="dc-driver-name" className="hub-field-label">Driver Callsign</label>
+              <input
+                id="dc-driver-name"
+                className="hub-input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={18}
+                placeholder="Your driver name"
+              />
+            </div>
+
             <button
               type="button"
+              className="hub-btn hub-btn--solo"
               onClick={() => {
                 setIsOnline(false);
                 setIsHost(true);
                 setOpponentName('CYBER BOT');
                 setMode('play');
               }}
-              style={{ minHeight: 46, padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#10b981,#059669)', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '0.92rem' }}
             >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="6,4 20,12 6,20" />
+              </svg>
               Play Solo + Bot Rival
             </button>
-            <button
-              type="button"
-              onClick={() => connectWs((ws) => ws.send(JSON.stringify({ type: 'CREATE_ROOM', name })))}
-              style={{ minHeight: 46, padding: '12px 16px', borderRadius: 12, border: 'none', background: 'linear-gradient(135deg,#0ea5e9,#2563eb)', color: '#fff', fontWeight: 800, cursor: 'pointer', fontSize: '0.92rem' }}
-            >
-              Create Online Room
-            </button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                aria-label="Room code"
-                value={joinInput}
-                onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
-                placeholder="ROOM CODE"
-                style={{ flex: 1, minHeight: 44, padding: '10px 12px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.22)', background: '#090d1a', color: '#f8fafc', fontSize: '0.92rem' }}
-              />
+
+            <div className="hub-online-box">
               <button
                 type="button"
-                onClick={() => connectWs((ws) => {
-                  const code = joinInput.trim().toUpperCase();
-                  sessionRef.current = { code, token: '' };
-                  ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
-                })}
-                style={{ minHeight: 44, minWidth: 72, padding: '10px 16px', borderRadius: 10, border: '1px solid rgba(56,189,248,0.55)', background: 'rgba(56,189,248,0.18)', color: '#7dd3fc', fontWeight: 800, cursor: 'pointer' }}
+                className="hub-btn hub-btn--online"
+                onClick={() => connectWs((ws) => ws.send(JSON.stringify({ type: 'CREATE_ROOM', name })))}
               >
-                Join
+                Create Online Room
               </button>
+              <div className="hub-join-row">
+                <input
+                  aria-label="Room code"
+                  className="hub-input"
+                  value={joinInput}
+                  onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
+                  placeholder="ENTER ROOM CODE"
+                  style={{ flex: 1, letterSpacing: '0.1em', fontVariantNumeric: 'tabular-nums' }}
+                />
+                <button
+                  type="button"
+                  className="hub-btn hub-btn--join"
+                  onClick={() => connectWs((ws) => {
+                    const code = joinInput.trim().toUpperCase();
+                    sessionRef.current = { code, token: '' };
+                    ws.send(JSON.stringify({ type: 'JOIN_ROOM', code, name }));
+                  })}
+                >
+                  Join
+                </button>
+              </div>
             </div>
-            {statusMsg && <div role="status" aria-live="polite" style={{ color: '#fda4af', fontSize: '0.84rem', fontWeight: 600 }}>{statusMsg}</div>}
+
+            {statusMsg && (
+              <div role="status" aria-live="polite" className="hub-status-error">
+                {statusMsg}
+              </div>
+            )}
           </>
         )}
-      </div>
+      </main>
     </div>
   );
 }
