@@ -1011,9 +1011,30 @@ export function buildWorldLandmarks() {
     return null;
   }
 
+  function getFerrisCabinWorldPos(index = 0, outVec = new THREE.Vector3()) {
+    const c = cabins[((index % cabins.length) + cabins.length) % cabins.length];
+    if (!c) return outVec.set(126, 4, -108);
+    c.updateWorldMatrix(true, false);
+    return outVec.set(0, -1.72, 0).applyMatrix4(c.matrixWorld);
+  }
+
+  function getFerrisLowestCabinIndex() {
+    let bestIdx = 0;
+    let bestY = Infinity;
+    for (let i = 0; i < cabins.length; i++) {
+      cabins[i].updateWorldMatrix(true, false);
+      const y = cabins[i].matrixWorld.elements[13];
+      if (y < bestY) {
+        bestY = y;
+        bestIdx = i;
+      }
+    }
+    return bestIdx;
+  }
+
   function dispose() {
     for (const d of disposables) d.dispose?.();
   }
 
-  return { group, update, checkStars, dispose };
+  return { group, update, checkStars, getFerrisCabinWorldPos, getFerrisLowestCabinIndex, dispose };
 }

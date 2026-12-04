@@ -191,6 +191,11 @@ export default function DrawCarPlayScreen({
   const [buildMode, setBuildMode] = useState(false);
   const [photoMode, setPhotoMode] = useState(false);
   const [walkMode, setWalkMode] = useState(false);
+  const [ferrisRide, setFerrisRide] = useState(false);
+  const [ferrisCamMode, setFerrisCamMode] = useState('inside');
+  const ferrisRideRef = useRef(false);
+  const ferrisCabinRef = useRef(0);
+  const ferrisDragRef = useRef({ active: false, lx: 0, ly: 0 });
   const [photoFov, setPhotoFov] = useState(50);
   const [underglow, setUnderglow] = useState(true);
   const [showGhost, setShowGhost] = useState(true);
@@ -336,6 +341,34 @@ export default function DrawCarPlayScreen({
     if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action, pieces });
   }, [isOnline, onSendPacket]);
 
+  const toggleFerrisRide = useCallback(() => {
+    if (ferrisRideRef.current) {
+      ferrisRideRef.current = false;
+      setFerrisRide(false);
+      if (walkModeRef.current) {
+        Object.assign(walkerRef.current, { x: 126, y: 0, z: -96, vx: 0, vy: 0, vz: 0, grounded: true });
+      }
+      sounds.playPop();
+      showToast('Exited Giant Wheel');
+      return;
+    }
+    const refPos = walkModeRef.current ? walkerRef.current : stateRef.current.player;
+    const dist = Math.hypot((refPos.x || 0) - 126, (refPos.z || 0) - (-108));
+    if (dist > 26) {
+      showToast('Drive or walk to Ferris Pier to board!');
+      return;
+    }
+    ferrisCabinRef.current = arenaRef.current?.getFerrisLowestCabinIndex?.() ?? 0;
+    ferrisRideRef.current = true;
+    setFerrisRide(true);
+    setBuildMode(false);
+    setPhotoMode(false);
+    sounds.stopCarAudio();
+    sounds.playLockIn();
+    triggerHaptic(18);
+    showToast('🎡 Riding Giant Wheel · Drag to look 360° · C View · G Exit');
+  }, []);
+
   const onExtraKey = useCallback((e, k) => {
     if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
       setShowHelp((h) => !h);
@@ -404,11 +437,20 @@ export default function DrawCarPlayScreen({
       sounds.playPop();
       return;
     }
+    if (e.key === 'Escape' && ferrisRideRef.current) {
+      toggleFerrisRide();
+      return;
+    }
+    if (k === 'g' && !buildModeRef.current && !photoModeRef.current) {
+      toggleFerrisRide();
+      return;
+    }
     if (e.key === 'Escape' && photoModeRef.current) {
       setPhotoMode(false);
       return;
     }
     if (k === 'b' || e.key === 'Enter') {
+      if (ferrisRideRef.current) toggleFerrisRide();
       setPhotoMode(false);
       setBuildMode((m) => !m);
       return;
@@ -418,6 +460,15 @@ export default function DrawCarPlayScreen({
       return;
     }
     if (k === 'c' && !buildModeRef.current) {
+      if (ferrisRideRef.current) {
+        const fm = arenaRef.current?.cycleFerrisCam();
+        if (fm) {
+          setFerrisCamMode(fm);
+          sounds.playClick();
+          showToast(`Wheel View: ${fm === 'inside' ? 'INSIDE CABIN' : 'PANORAMA ORBIT'}`);
+        }
+        return;
+      }
       const m = walkModeRef.current ? arenaRef.current?.cycleWalkCam() : arenaRef.current?.cycleDriveCam();
       sounds.playClick();
       if (m) showToast(`${walkModeRef.current ? 'Person' : 'Camera'}: ${m.toUpperCase()}`);
@@ -641,7 +692,7 @@ export default function DrawCarPlayScreen({
       lastTime = now;
       const st = stateRef.current;
 
-      if (photoModeRef.current) {
+      if (photoModeRef.current || ferrisRideRef.current) {
         sounds.stopCarAudio();
       } else if (buildModeRef.current) {
         sounds.stopCarAudio();
@@ -885,6 +936,11 @@ export default function DrawCarPlayScreen({
         const w = walkerRef.current;
         const walkState = !w.grounded ? 'AIRBORNE' : w.sprinting && w.speed > 7.2 ? 'SPRINTING' : w.speed > 0.4 ? 'WALKING' : 'STANDING';
         const nearCar = Math.hypot((w.x || 0) - (p.x || 0), (w.z || 0) - (p.z || 0)) < 6.5;
+        const refPos = walkModeRef.current ? w : p;
+        const nearFerris = Math.hypot((refPos.x || 0) - 126, (refPos.z || 0) - (-108)) < 26;
+        const ferrisAlt = ferrisRideRef.current
+          ? Number((arena.getFerrisCabinAltitude?.(ferrisCabinRef.current) ?? 4).toFixed(1))
+          : 0;
         const nextHud = {
           speed: Math.round(p.speed * 4.5),
           gear,
@@ -895,6 +951,8 @@ export default function DrawCarPlayScreen({
           stamina: Math.round(w.stamina ?? 100),
           walkState,
           nearCar,
+          nearFerris,
+          ferrisAlt,
           distance: Math.round(st.distance),
           topSpeed: st.topSpeed,
           stuntScore: st.stuntScore,
@@ -915,6 +973,8 @@ export default function DrawCarPlayScreen({
           nextHud.stamina !== prevHud.stamina ||
           nextHud.walkState !== prevHud.walkState ||
           nextHud.nearCar !== prevHud.nearCar ||
+          nextHud.nearFerris !== prevHud.nearFerris ||
+          nextHud.ferrisAlt !== prevHud.ferrisAlt ||
           nextHud.stuntScore !== prevHud.stuntScore ||
           nextHud.oppScore !== prevHud.oppScore ||
           nextHud.lastStuntLabel !== prevHud.lastStuntLabel ||
@@ -1033,13 +1093,15 @@ export default function DrawCarPlayScreen({
         buildMode: buildModeRef.current,
         photoMode: photoModeRef.current,
         walkMode: walkModeRef.current,
+        ferrisRide: ferrisRideRef.current,
+        ferrisCabinIdx: ferrisCabinRef.current,
         walker: walkerRef.current,
         opponent: oppRef.current,
         showGhost: showGhostRef.current,
         dt: rawDt,
         debugBuffers,
       });
-      if (!buildModeRef.current && !photoModeRef.current && !walkModeRef.current) {
+      if (!buildModeRef.current && !photoModeRef.current && !walkModeRef.current && !ferrisRideRef.current) {
         const slipping = Boolean(
           st.player.grounded &&
           st.player.speed > 10 &&
@@ -1121,6 +1183,11 @@ export default function DrawCarPlayScreen({
   };
 
   const onCanvasPointerDown = (e) => {
+    if (ferrisRide && arenaRef.current) {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      ferrisDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
+      return;
+    }
     if (photoMode && arenaRef.current) {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       photoDragRef.current = { active: true, lx: e.clientX, ly: e.clientY };
@@ -1233,6 +1300,14 @@ export default function DrawCarPlayScreen({
   };
 
   const onCanvasPointerMove = (e) => {
+    if (ferrisRide && ferrisDragRef.current.active && arenaRef.current) {
+      const dx = e.clientX - ferrisDragRef.current.lx;
+      const dy = e.clientY - ferrisDragRef.current.ly;
+      ferrisDragRef.current.lx = e.clientX;
+      ferrisDragRef.current.ly = e.clientY;
+      arenaRef.current.orbitFerrisCamera(-dx * 0.006, dy * 0.005);
+      return;
+    }
     if (photoMode && photoDragRef.current.active && arenaRef.current) {
       const dx = e.clientX - photoDragRef.current.lx;
       const dy = e.clientY - photoDragRef.current.ly;
@@ -1314,6 +1389,7 @@ export default function DrawCarPlayScreen({
 
   const onCanvasPointerUp = () => {
     photoDragRef.current.active = false;
+    ferrisDragRef.current.active = false;
     walkDragRef.current.active = false;
     panDragRef.current.active = false;
     lineBrushRef.current.active = false;
@@ -2160,8 +2236,75 @@ export default function DrawCarPlayScreen({
               )}
             </div>
           </footer>
+        ) : ferrisRide && !cleanHud ? (
+          <footer className="dc-ferris-wrap">
+            <div className="dc-ferris-hud">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div>
+                  <div style={{ fontSize: '0.68rem', color: '#fde047', fontWeight: 800, letterSpacing: '0.08em' }}>
+                    🎡 GIANT WHEEL RIDE
+                  </div>
+                  <div style={{ fontSize: '1.25rem', fontWeight: 800, color: '#f8fafc', fontVariantNumeric: 'tabular-nums' }}>
+                    {hud.ferrisAlt ?? 4}m <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 600 }}>/ 33m PEAK · Drag 360°</span>
+                  </div>
+                </div>
+                <div style={{ width: 90, height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.max(4, Math.round(((hud.ferrisAlt || 0) / 33) * 100)))}%`,
+                      height: '100%',
+                      background: 'linear-gradient(90deg, #f59e0b, #fde047)',
+                    }}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    const fm = arenaRef.current?.cycleFerrisCam();
+                    if (fm) {
+                      setFerrisCamMode(fm);
+                      sounds.playClick();
+                    }
+                  }}
+                >
+                  👁 {ferrisCamMode === 'inside' ? 'Inside Cabin' : 'Panorama'} (C)
+                </button>
+                <button
+                  type="button"
+                  className="dc-tool-btn"
+                  onClick={() => {
+                    arenaRef.current?.takeScreenshot();
+                    sounds.playSparkle();
+                    showToast('📸 Giant Wheel snapshot saved!');
+                  }}
+                >
+                  📸 Snap
+                </button>
+                <button
+                  type="button"
+                  className="dc-drive-cta"
+                  style={{ background: '#ef4444' }}
+                  onClick={toggleFerrisRide}
+                >
+                  ✕ Exit Wheel (G)
+                </button>
+              </div>
+            </div>
+          </footer>
         ) : !buildMode ? (
           <footer className="dcplay-bottom">
+            {hud.nearFerris && !cleanHud && (
+              <button
+                type="button"
+                className="dc-ferris-prompt"
+                onClick={toggleFerrisRide}
+              >
+                🎡 Board Giant Wheel (G)
+              </button>
+            )}
             {isLaptop ? (
               !cleanHud && (
                 <>

@@ -449,6 +449,10 @@ export class DrawCarArena3D {
     this._camRaycaster = new THREE.Raycaster();
     this._camOrigin = new THREE.Vector3();
     this._camDir = new THREE.Vector3();
+    this._ferrisPos = new THREE.Vector3();
+    this.ferrisCamMode = 'inside';
+    this.ferrisCamYaw = -0.35;
+    this.ferrisCamPitch = -0.06;
     this.setTimeOfDay('noon');
   }
 
@@ -1477,6 +1481,25 @@ export class DrawCarArena3D {
     this.walkCamPitch = Math.max(-0.35, Math.min(0.95, (this.walkCamPitch ?? 0.22) + dPitch));
   }
 
+  getFerrisLowestCabinIndex() {
+    return this.worldLandmarks?.getFerrisLowestCabinIndex?.() ?? 0;
+  }
+
+  getFerrisCabinAltitude(cabinIdx = 0) {
+    if (!this.worldLandmarks?.getFerrisCabinWorldPos) return 4;
+    return this.worldLandmarks.getFerrisCabinWorldPos(cabinIdx, this._ferrisPos).y;
+  }
+
+  cycleFerrisCam() {
+    this.ferrisCamMode = this.ferrisCamMode === 'inside' ? 'orbit' : 'inside';
+    return this.ferrisCamMode;
+  }
+
+  orbitFerrisCamera(dYaw = 0, dPitch = 0) {
+    this.ferrisCamYaw = (this.ferrisCamYaw || 0) + dYaw;
+    this.ferrisCamPitch = Math.max(-0.75, Math.min(0.75, (this.ferrisCamPitch ?? -0.06) + dPitch));
+  }
+
   screenToFloorPoint(clientX, clientY, elevationY = 0) {
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(
@@ -1777,7 +1800,7 @@ export class DrawCarArena3D {
     return grp;
   }
 
-  renderState(state, { buildMode = false, photoMode = false, walkMode = false, walker = null, opponent = null, showGhost = true, dt = 1 / 60, debugBuffers = null } = {}) {
+  renderState(state, { buildMode = false, photoMode = false, walkMode = false, ferrisRide = false, ferrisCabinIdx = 0, walker = null, opponent = null, showGhost = true, dt = 1 / 60, debugBuffers = null } = {}) {
     if (this._contextLost) return;
     const safeDt = Math.min(0.1, Math.max(0.001, dt));
     const p = state.player;
@@ -2229,6 +2252,35 @@ export class DrawCarArena3D {
         this.camera.fov = this.photoCam.fov;
         this.camera.updateProjectionMatrix();
       }
+    } else if (ferrisRide && this.worldLandmarks?.getFerrisCabinWorldPos) {
+      this.worldLandmarks.getFerrisCabinWorldPos(ferrisCabinIdx, this._ferrisPos);
+      const lookYaw = this.ferrisCamYaw || 0;
+      const lookPitch = this.ferrisCamPitch ?? -0.06;
+      if (this.ferrisCamMode === 'orbit') {
+        const dist = 7.4;
+        this._tmpTargetPos.set(
+          this._ferrisPos.x + Math.sin(lookYaw) * Math.cos(lookPitch) * dist,
+          this._ferrisPos.y + Math.sin(lookPitch) * dist + 0.6,
+          this._ferrisPos.z + Math.cos(lookYaw) * Math.cos(lookPitch) * dist
+        );
+        this._tmpTargetLook.copy(this._ferrisPos);
+        this.camPos.lerp(this._tmpTargetPos, 1 - Math.exp(-12 * safeDt));
+        this.camLook.lerp(this._tmpTargetLook, 1 - Math.exp(-14 * safeDt));
+      } else {
+        // Inside the swinging glass gondola looking out 360° over the bay & city!
+        this.camPos.copy(this._ferrisPos);
+        this.camLook.set(
+          this._ferrisPos.x - Math.sin(lookYaw) * Math.cos(lookPitch) * 14,
+          this._ferrisPos.y + Math.sin(lookPitch) * 14,
+          this._ferrisPos.z - Math.cos(lookYaw) * Math.cos(lookPitch) * 14
+        );
+      }
+      if (Math.abs(this.camera.fov - 68) > 0.2) {
+        this.camera.fov += (68 - this.camera.fov) * (1 - Math.exp(-8 * safeDt));
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.position.copy(this.camPos);
+      this.camera.lookAt(this.camLook);
     } else if (buildMode) {
       const camY = this.buildTargetY + Math.sin(this.buildCamPitch) * this.buildDist;
       const horiz = Math.cos(this.buildCamPitch) * this.buildDist;
