@@ -246,6 +246,7 @@ wss.on('connection', (ws) => {
         yaw: finiteNum(msg.yaw, 0, -100, 100),
         speed: finiteNum(msg.speed, 0, -400, 400),
         boosting: Boolean(msg.boosting),
+        stuntScore: finiteNum(msg.stuntScore, 0, 0, 10000000),
         paintId: typeof msg.paintId === 'string' ? msg.paintId.slice(0, 24) : 'crimson',
       });
     } else if (msg.type === 'DRAWCAR_CONSTRUCT') {

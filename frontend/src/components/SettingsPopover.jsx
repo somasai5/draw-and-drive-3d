@@ -8,6 +8,7 @@ import {
 import { loadBlueprint, respawnCar } from '../utils/drawCarModes';
 import { sanitizePieceList } from '../utils/pieceSanitizer';
 import { decodeTrackCode, encodeTrackCode, safeSetItem } from '../utils/storage';
+import { clearTerrainSculpts } from '../utils/terrain';
 import { sounds } from '../utils/audio';
 
 export default function SettingsPopover({
@@ -272,6 +273,18 @@ export default function SettingsPopover({
           }}
         >
           📥 Paste Track
+        </button>
+        <button
+          type="button"
+          className="dc-pop-action"
+          onClick={() => {
+            clearTerrainSculpts();
+            arenaRef.current?.refreshTerrainGeometry();
+            sounds.playClick();
+            showToast('Terrain flattened');
+          }}
+        >
+          🏞 Flat Land
         </button>
         <button
           type="button"

@@ -22,6 +22,7 @@ import {
   validatePiecePlacement,
 } from '../utils/drawCarModes';
 import SettingsPopover from './SettingsPopover';
+import HelpModal from './HelpModal';
 import { SIM_CONFIG } from '../config/gameConfig';
 import { detectDefaultQualityTier } from '../graphics/GraphicsManager';
 import { sanitizePieceList } from '../utils/pieceSanitizer';
@@ -36,9 +37,7 @@ import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
 import { addTerrainSculpt, clearTerrainSculpts, getTerrainHeightAt } from '../utils/terrain';
 import { sounds } from '../utils/audio';
 import {
-  formatKeyLabel,
   getKeybinds,
-  resetKeybinds,
   setKeybinds,
   useGameKeyboard,
   useInputMode,
@@ -516,6 +515,7 @@ export default function DrawCarPlayScreen({
           yaw: msg.yaw ?? oppRef.current.yaw,
           speed: msg.speed ?? 0,
           boosting: Boolean(msg.boosting),
+          stuntScore: msg.stuntScore ?? oppRef.current.stuntScore ?? 0,
           paintId: msg.paintId || oppRef.current.paintId,
           lastPacketAt: performance.now(),
         });
@@ -567,7 +567,7 @@ export default function DrawCarPlayScreen({
     let lastHud = 0;
     let fpsFrames = 0;
     let fpsTimer = lastTime;
-    const prevHud = { speed: -1, nitro: -1, stuntScore: -1, lastStuntLabel: '', pieceCount: -1, stars: -1 };
+    const prevHud = { speed: -1, nitro: -1, stuntScore: -1, oppScore: -1, lastStuntLabel: '', pieceCount: -1, stars: -1 };
 
     const loop = (now) => {
       rafId = requestAnimationFrame(loop);
@@ -746,6 +746,7 @@ export default function DrawCarPlayScreen({
           yaw: Number(p.yaw.toFixed(2)),
           speed: Number(p.speed.toFixed(1)),
           boosting: Boolean(p.boosting),
+          stuntScore: st.stuntScore || 0,
           paintId,
         });
       }
@@ -763,6 +764,7 @@ export default function DrawCarPlayScreen({
           distance: Math.round(st.distance),
           topSpeed: st.topSpeed,
           stuntScore: st.stuntScore,
+          oppScore: oppRef.current.stuntScore || 0,
           lastStuntLabel: st.lastStuntLabel,
           pieceCount: st.constructs.length,
           stars: st.collectibles ? st.collectibles.filter((c) => c.collected).length : 0,
@@ -776,6 +778,7 @@ export default function DrawCarPlayScreen({
           nextHud.comboMult !== prevHud.comboMult ||
           nextHud.nitro !== prevHud.nitro ||
           nextHud.stuntScore !== prevHud.stuntScore ||
+          nextHud.oppScore !== prevHud.oppScore ||
           nextHud.lastStuntLabel !== prevHud.lastStuntLabel ||
           nextHud.pieceCount !== prevHud.pieceCount ||
           nextHud.stars !== prevHud.stars ||
@@ -1275,7 +1278,9 @@ export default function DrawCarPlayScreen({
                 {hud.lapMs > 0 ? (
                   <span className="dc-match-score">🏁 {(hud.lapMs / 1000).toFixed(1)}s</span>
                 ) : (
-                  <span className="dc-match-score">★ {hud.stuntScore}</span>
+                  <span className="dc-match-score">
+                    ★ {hud.stuntScore}{isOnline ? ` vs ${hud.oppScore || 0}` : ''}
+                  </span>
                 )}
                 <span style={{ color: '#fde047', fontSize: '0.74rem', fontWeight: 700 }}>
                   ⭐ {hud.stars || 0}/12
@@ -2011,71 +2016,13 @@ export default function DrawCarPlayScreen({
         )}
 
         {showHelp && (
-          <div className="dc-help-backdrop" onClick={() => setShowHelp(false)}>
-            <div className="dc-help-modal" onClick={(e) => e.stopPropagation()}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong style={{ color: '#38bdf8', fontSize: '1rem' }}>🎮 Controls & Shortcuts</strong>
-                <button type="button" className="dc-tab-btn" onClick={() => setShowHelp(false)}>✕ Close</button>
-              </div>
-              <div className="dc-help-grid">
-                <div>
-                  <strong style={{ color: '#fde047' }}>🚗 Drive Mode</strong><br />
-                  WASD / Arrows — Steer & Drive<br />
-                  Space / Shift — Nitro Boost<br />
-                  R — Respawn Car<br />
-                  C — Switch Camera Angle<br />
-                  B / Enter — Switch to Build<br />
-                  H — Toggle Clean View<br />
-                  F3 — FPS & Draw Calls
-                </div>
-                <div>
-                  <strong style={{ color: '#34d399' }}>🛠 Build Mode</strong><br />
-                  WASD + Q/E — Free-Fly Camera<br />
-                  Shift / Ctrl — Fast / Slow Fly<br />
-                  Right-Drag — Pan Camera<br />
-                  Middle / Alt-Drag — Orbit<br />
-                  Wheel / Alt+Wheel — Zoom / Height<br />
-                  R / Shift+R — Rotate 90° / 15°<br />
-                  1 / 2 / 3 / Home — Top / Iso / Street / Frame
-                </div>
-              </div>
-              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.12)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <strong style={{ color: '#bae6fd', fontSize: '0.84rem' }}>⌨️ Rebind Driving Keys (click a key, then press new key)</strong>
-                  <button
-                    type="button"
-                    className="dc-tab-btn"
-                    onClick={() => setKeybindsState(resetKeybinds())}
-                  >
-                    Reset Defaults
-                  </button>
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
-                  {[
-                    { id: 'forward', label: 'Forward' },
-                    { id: 'backward', label: 'Reverse' },
-                    { id: 'left', label: 'Steer Left' },
-                    { id: 'right', label: 'Steer Right' },
-                    { id: 'boost', label: 'Nitro Boost' },
-                    { id: 'handbrake', label: 'Handbrake' },
-                  ].map((act) => (
-                    <button
-                      key={act.id}
-                      type="button"
-                      className="dc-pop-action"
-                      style={{ justifyContent: 'space-between', padding: '5px 8px', fontSize: '0.74rem' }}
-                      onClick={() => setRebindingAction(act.id)}
-                    >
-                      <span>{act.label}</span>
-                      <strong style={{ color: rebindingAction === act.id ? '#fde047' : '#38bdf8' }}>
-                        {rebindingAction === act.id ? 'Press key…' : formatKeyLabel(keybinds[act.id])}
-                      </strong>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
+          <HelpModal
+            keybinds={keybinds}
+            setKeybindsState={setKeybindsState}
+            rebindingAction={rebindingAction}
+            setRebindingAction={setRebindingAction}
+            onClose={() => setShowHelp(false)}
+          />
         )}
       </div>
     </div>
