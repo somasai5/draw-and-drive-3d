@@ -1432,6 +1432,9 @@ export class DrawCarArena3D {
         mesh.rotation.x += 0.14;
         mesh.rotation.z += 0.1;
       }
+      if (c.type === 'billboard' && c.hit) {
+        mesh.rotation.x = Math.min(Math.PI * 0.45, mesh.rotation.x + 0.12);
+      }
       if (c.type === 'sweeper' && mesh.userData.spinnerArm) {
         mesh.userData.spinnerArm.rotation.y += 0.045;
       }

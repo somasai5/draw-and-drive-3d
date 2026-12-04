@@ -235,4 +235,29 @@ describe('drawCarModes', () => {
     assert.equal(state.starSetsCompleted, 1);
     assert.ok(state.collectibles.every((c) => !c.collected), 'Expected all 12 stars to respawn after full set');
   });
+
+  it('supports EV Station nitro recharge, Billboard smash bonus, and Parking Garage deck surface', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    addConstructPiece(state, { type: 'evstation', x: 0, y: 0, z: 0 });
+    addConstructPiece(state, { type: 'billboard', x: 30, y: 0, z: 0 });
+    addConstructPiece(state, { type: 'garage', x: -40, y: 0, z: 0 });
+
+    state.player.nitro = 20;
+    state.player.x = 0;
+    state.player.z = 0;
+    stepAsphaltWorld(state, {}, 1 / 2);
+    assert.ok(state.player.nitro > 20, 'Expected EV Station to recharge nitro');
+
+    state.player.x = 30;
+    state.player.z = 0;
+    state.player.vx = 15;
+    state.player.speed = 15;
+    const res = stepAsphaltWorld(state, { forward: true }, 1 / 60);
+    assert.ok(state.stuntScore >= 150, 'Expected Billboard smash to award +150 stunt score');
+    assert.ok(res.events.some((e) => e.type === 'smash_bonus'));
+
+    const surf = sampleSurfaceAt(state.constructs, -40, -4, 6);
+    assert.equal(surf.y, 5.2);
+  });
 });

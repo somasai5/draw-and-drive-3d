@@ -132,6 +132,10 @@ export function getPieceFootprint(piece) {
   if (type === 'skyscraper' || type === 'helipad') {
     return { hw: (piece.width || (type === 'helipad' ? 14 : 10)) * 0.5, hd: (piece.depth || (type === 'helipad' ? 14 : 10)) * 0.5, h: piece.height || (type === 'helipad' ? 38 : 34), base };
   }
+  if (type === 'garage') return { hw: (piece.width || 16) * 0.5, hd: (piece.depth || 18) * 0.5, h: piece.height || 5.2, base };
+  if (type === 'evstation') return { hw: 5.2, hd: 6.0, h: 4.8, base };
+  if (type === 'house') return { hw: (piece.width || 9) * 0.5, hd: (piece.depth || 9) * 0.5, h: 7.2, base };
+  if (type === 'billboard') return { hw: 4.2, hd: 1.0, h: 6.0, base };
   if (type === 'tower') {
     return { hw: (piece.width || 9) * 0.5, hd: (piece.depth || 9) * 0.5, h: piece.height || 40, base };
   }
@@ -448,6 +452,31 @@ export function sampleSurfaceAt(constructs, x, z, currentY = 0) {
           onRamp = false;
         }
       }
+    } else if (c.type === 'garage') {
+      const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
+      const hw = (c.width || 16) * 0.5;
+      const hd = (c.depth || 18) * 0.5;
+      const deckH = c.height || 5.2;
+      if (Math.abs(lx) <= hw && Math.abs(lz) <= hd) {
+        const deckY = base + deckH;
+        if (lz <= hd * 0.3 && deckY <= currentY + 1.5 && deckY >= bestY) {
+          bestY = deckY;
+          bestPitch = 0;
+          onRamp = false;
+        } else if (lx <= 0 && lz > hd * 0.3) {
+          const t = Math.max(0, Math.min(1, (hd - lz) / (hd * 0.7)));
+          const rampY = base + t * deckH;
+          if (rampY <= currentY + 1.5 && rampY >= bestY) {
+            bestY = rampY;
+            bestPitch = Math.atan2(deckH, hd * 0.7);
+            onRamp = true;
+          }
+        } else if (base + 0.3 <= currentY + 1.0 && base + 0.3 >= bestY) {
+          bestY = base + 0.3;
+          bestPitch = 0;
+          onRamp = false;
+        }
+      }
     } else if (c.type === 'skyscraper' || c.type === 'tower') {
       const { lx, lz } = toLocal(x, z, c.x, c.z, c.yaw);
       const hw = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5;
@@ -596,11 +625,13 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
   // Solid Collisions (Prevent driving below/inside buildings, ramp backs, tunnel walls, fountains & barriers)
   for (const c of state.constructs) {
     const base = c.y || 0;
-    if (c.type === 'skyscraper' || c.type === 'tower' || c.type === 'helipad') {
+    if (c.type === 'skyscraper' || c.type === 'tower' || c.type === 'helipad' || c.type === 'house') {
       const { lx, lz } = toLocal(r.x, r.z, c.x, c.z, c.yaw);
-      const halfW = (c.width || (c.type === 'tower' ? 9 : 10)) * 0.5 + 1.3;
-      const halfD = (c.depth || (c.type === 'tower' ? 9 : 10)) * 0.5 + 1.3;
-      const top = base + (c.height || (c.type === 'tower' ? 40 : 34));
+      const defW = c.type === 'tower' ? 9 : c.type === 'house' ? 9 : 10;
+      const defH = c.type === 'tower' ? 40 : c.type === 'house' ? 4.4 : 34;
+      const halfW = (c.width || defW) * 0.5 + 1.3;
+      const halfD = (c.depth || defW) * 0.5 + 1.3;
+      const top = base + (c.height || defH);
       if (Math.abs(lx) < halfW && Math.abs(lz) < halfD && r.y >= base - 0.5 && r.y < top - 0.6) {
         const ox = halfW - Math.abs(lx);
         const oz = halfD - Math.abs(lz);
@@ -740,6 +771,23 @@ export function stepAsphaltWorld(state, input, dt = 1 / 60) {
       r.vx += fwdX * 9;
       r.vz += fwdZ * 9;
       events.push({ type: 'boost_pad' });
+    } else if (c.type === 'evstation') {
+      if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
+      if (Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 3.0) {
+        r.nitro = Math.min(r.maxNitro || 100, r.nitro + 45 * safeDt);
+        state.lastStuntLabel = '⚡ EV NITRO RECHARGE';
+        if ((c.cooldown || 0) <= 0) {
+          c.cooldown = 1.2;
+          events.push({ type: 'boost_pad' });
+        }
+      }
+    } else if (c.type === 'billboard' && !c.hit) {
+      if (r.speed > 7 && Math.hypot(r.x - c.x, r.z - c.z) < 4.5 && Math.abs(r.y - (c.y || 0)) < 5.0) {
+        c.hit = true;
+        state.stuntScore += 150;
+        state.lastStuntLabel = '💥 BILLBOARD SMASH +150';
+        events.push({ type: 'smash_bonus' });
+      }
     } else if (c.type === 'jumppad') {
       if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
       else if (Math.hypot(r.x - c.x, r.z - c.z) < 3.4 && Math.abs(r.y - (c.y || 0)) < 1.8) {
@@ -892,6 +940,23 @@ export function stepInteractiveObjects(state, safeDt) {
         state.stuntScore += 500;
         state.lastStuntLabel = 'SKY RING +500';
         events.push({ type: 'ring_bonus' });
+      }
+    } else if (c.type === 'evstation') {
+      if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;
+      if (Math.hypot(r.x - c.x, r.z - c.z) < 5.5 && Math.abs(r.y - (c.y || 0)) < 3.0) {
+        r.nitro = Math.min(r.maxNitro || 100, r.nitro + 45 * safeDt);
+        state.lastStuntLabel = '⚡ EV NITRO RECHARGE';
+        if ((c.cooldown || 0) <= 0) {
+          c.cooldown = 1.2;
+          events.push({ type: 'boost_pad' });
+        }
+      }
+    } else if (c.type === 'billboard' && !c.hit) {
+      if (r.speed > 7 && Math.hypot(r.x - c.x, r.z - c.z) < 4.5 && Math.abs(r.y - (c.y || 0)) < 5.0) {
+        c.hit = true;
+        state.stuntScore += 150;
+        state.lastStuntLabel = '💥 BILLBOARD SMASH +150';
+        events.push({ type: 'smash_bonus' });
       }
     } else if (c.type === 'jumppad') {
       if ((c.cooldown || 0) > 0) c.cooldown -= safeDt;

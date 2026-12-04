@@ -316,6 +316,103 @@ export function buildConstructMesh(c, mats, gltfModels = null) {
 
     grp.position.set(c.x, c.y || 0, c.z);
     grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'garage') {
+    const w = c.width || 16;
+    const d = c.depth || 18;
+    const h = c.height || 5.2;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), mats.asphalt);
+    base.position.y = 0.15;
+    base.receiveShadow = true;
+    grp.add(base);
+
+    const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.45, d * 0.65), mats.concrete);
+    roofDeck.position.set(0, h - 0.22, -d * 0.175);
+    roofDeck.castShadow = true;
+    roofDeck.receiveShadow = true;
+    grp.add(roofDeck);
+
+    // Side ramp leading up to the upper deck
+    const rampLen = Math.hypot(d * 0.35, h);
+    const rampAngle = Math.atan2(h, d * 0.35);
+    const rampSlab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.45, 0.35, rampLen), mats.concrete);
+    rampSlab.position.set(-w * 0.25, h * 0.5, d * 0.325);
+    rampSlab.rotation.x = rampAngle;
+    rampSlab.castShadow = true;
+    rampSlab.receiveShadow = true;
+    grp.add(rampSlab);
+
+    for (const px of [-w * 0.46, 0, w * 0.46]) {
+      for (const pz of [-d * 0.46, 0.1 * d]) {
+        const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, h, 0.65), mats.steel);
+        col.position.set(px, h * 0.5, pz);
+        col.castShadow = true;
+        grp.add(col);
+      }
+    }
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.2, 0.25, 0.25), mats.cyanStrip);
+    trim.position.set(0, h + 0.15, d * 0.15);
+    grp.add(trim);
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'evstation') {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(10, 0.22, 12), mats.concrete);
+    pad.position.y = 0.11;
+    pad.receiveShadow = true;
+    grp.add(pad);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(10.4, 0.55, 8.4), mats.steel);
+    roof.position.y = 4.6;
+    roof.castShadow = true;
+    grp.add(roof);
+    const neonTrim = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.22, 8.6), mats.cyanStrip);
+    neonTrim.position.y = 4.6;
+    grp.add(neonTrim);
+    for (const px of [-4.2, 4.2]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.6, 4.5, 0.6), mats.steel);
+      pillar.position.set(px, 2.25, 0);
+      pillar.castShadow = true;
+      const charger = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.8, 0.5), mats.cyanStrip);
+      charger.position.set(px * 0.85, 0.9, 1.5);
+      grp.add(pillar, charger);
+    }
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'house') {
+    const w = c.width || 9;
+    const d = c.depth || 9;
+    const yard = new THREE.Mesh(new THREE.BoxGeometry(w + 4, 0.2, d + 4), mats.grass);
+    yard.position.y = 0.1;
+    yard.receiveShadow = true;
+    grp.add(yard);
+    const walls = new THREE.Mesh(new THREE.BoxGeometry(w, 4.4, d), mats.concrete);
+    walls.position.y = 2.2;
+    walls.castShadow = true;
+    walls.receiveShadow = true;
+    grp.add(walls);
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.78, 3.2, 4), mats.amber);
+    roof.position.y = 6.0;
+    roof.rotation.y = Math.PI * 0.25;
+    roof.castShadow = true;
+    grp.add(roof);
+    const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.5, 1.4, d + 0.12), mats.warmLamp);
+    win.position.y = 2.4;
+    grp.add(win);
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
+  } else if (c.type === 'billboard') {
+    for (const px of [-3.2, 3.2]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 5.5, 8), mats.steel);
+      post.position.set(px, 2.75, 0);
+      post.castShadow = true;
+      grp.add(post);
+    }
+    const board = new THREE.Mesh(new THREE.BoxGeometry(8.2, 3.6, 0.35), mats.steel);
+    board.position.y = 4.2;
+    board.castShadow = true;
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(7.8, 3.2, 0.42), mats.cyanStrip);
+    sign.position.y = 4.2;
+    grp.add(board, sign);
+    grp.position.set(c.x, c.y || 0, c.z);
+    grp.rotation.y = c.yaw || 0;
   } else if (c.type === 'tower') {
     const w = c.width || 9;
     const d = c.depth || 9;
