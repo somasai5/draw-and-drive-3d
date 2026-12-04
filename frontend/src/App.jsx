@@ -189,7 +189,8 @@ export default function App() {
         <img
           src="/art/drawcar_hero.jpg"
           alt="Draw & Drive 3D"
-          style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12 }}
+          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+          style={{ width: '100%', height: 150, objectFit: 'cover', borderRadius: 12, background: '#0b1120' }}
         />
         <h1 style={{ margin: 0, fontSize: '1.5rem', color: '#38bdf8' }}>🏎️ Draw & Drive 3D</h1>
         <p style={{ margin: 0, fontSize: '0.88rem', color: '#94a3b8' }}>
@@ -227,7 +228,10 @@ export default function App() {
                 </button>
               </div>
               {copiedMsg && <div role="status" aria-live="polite" style={{ marginTop: 6, fontSize: '0.76rem', color: '#34d399', fontWeight: 700 }}>{copiedMsg}</div>}
-              <div style={{ marginTop: 8, fontSize: '0.74rem', color: '#cbd5e1' }}>Waiting for another player to join…</div>
+              <div style={{ marginTop: 8, fontSize: '0.74rem', color: '#cbd5e1', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
+                Waiting for another player to join…
+              </div>
             </div>
             <button
               type="button"

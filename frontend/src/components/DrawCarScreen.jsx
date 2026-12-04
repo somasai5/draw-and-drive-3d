@@ -124,6 +124,7 @@ export default function DrawCarScreen({
     let rafId = 0;
     const loop = () => {
       rafId = requestAnimationFrame(loop);
+      if (document.hidden) return;
       g3d.render();
     };
     rafId = requestAnimationFrame(loop);
@@ -200,6 +201,7 @@ export default function DrawCarScreen({
         packetListenerRef={packetListenerRef}
         onSendPacket={onSendPacket}
         onBackToDraw={() => setPlayMode(null)}
+        onBackToHub={onBackToHub}
       />
     );
   }
@@ -289,13 +291,17 @@ export default function DrawCarScreen({
         {/* Right: Live 3D Extruded Turntable */}
         <div
           className="drawcar-pane"
-          onPointerDown={(e) => { orbitRef.current = { active: true, x: e.clientX }; }}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            orbitRef.current = { active: true, x: e.clientX };
+          }}
           onPointerMove={(e) => {
             if (!orbitRef.current.active) return;
             garage3DRef.current?.orbitBy(-(e.clientX - orbitRef.current.x) * 0.01);
             orbitRef.current.x = e.clientX;
           }}
           onPointerUp={() => { orbitRef.current.active = false; }}
+          onPointerCancel={() => { orbitRef.current.active = false; }}
         >
           <div ref={stage3DRef} style={{ width: '100%', height: '100%' }} />
           <div className="drawcar-pane-label">✨ Live 3D Car Preview (drag to spin)</div>
@@ -354,6 +360,7 @@ export default function DrawCarScreen({
             disabled={!carProfile.valid}
             onClick={() => {
               sounds.playLockIn();
+              triggerHaptic(14);
               setPlayMode('asphalt');
             }}
           >

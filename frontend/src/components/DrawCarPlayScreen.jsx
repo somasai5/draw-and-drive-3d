@@ -136,6 +136,7 @@ export default function DrawCarPlayScreen({
   packetListenerRef = null,
   onSendPacket = null,
   onBackToDraw,
+  onBackToHub = null,
 }) {
   const hostRef = useRef(null);
   const arenaRef = useRef(null);
@@ -328,8 +329,15 @@ export default function DrawCarPlayScreen({
       return;
     }
     if (e.key === 'Escape') {
-      setShowHelp(false);
-      setShowSettings(false);
+      if (photoModeRef.current) {
+        setPhotoMode(false);
+      } else if (modalOpenRef.current) {
+        setShowHelp(false);
+        setShowSettings(false);
+        setShowCommunity(false);
+      } else {
+        setPaused((p) => !p);
+      }
       return;
     }
     if (e.key === 'F3') {
@@ -486,6 +494,10 @@ export default function DrawCarPlayScreen({
   useEffect(() => { gridSizeRef.current = gridSize; }, [gridSize]);
   useEffect(() => { showGhostRef.current = showGhost; }, [showGhost]);
   useEffect(() => { pausedRef.current = paused; }, [paused]);
+  const modalOpenRef = useRef(false);
+  useEffect(() => {
+    modalOpenRef.current = showHelp || showSettings || showCommunity;
+  }, [showHelp, showSettings, showCommunity]);
 
   useEffect(() => {
     if (!rebindingAction) return undefined;
@@ -1383,16 +1395,22 @@ export default function DrawCarPlayScreen({
                     title="Settings & Controls"
                     onClick={() => { sounds.playClick(); setShowSettings((s) => !s); }}
                   >
-                    ⚙
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                    </svg>
                   </button>
                   <button
                     type="button"
                     aria-label="Pause menu"
                     className={`dc-nav-btn dc-nav-btn--icon ${paused ? 'dc-nav-btn--active' : ''}`}
-                    title="Pause"
+                    title="Pause (Esc)"
                     onClick={() => { sounds.playClick(); setPaused((p) => !p); }}
                   >
-                    ⏸
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <rect x="6" y="4" width="4" height="16" rx="1" />
+                      <rect x="14" y="4" width="4" height="16" rx="1" />
+                    </svg>
                   </button>
                   <button
                     type="button"
@@ -2027,7 +2045,7 @@ export default function DrawCarPlayScreen({
             onResume={() => setPaused(false)}
             onExit={() => {
               setPaused(false);
-              onBackToHub?.();
+              (onBackToHub || onBackToDraw)?.();
             }}
           />
         )}
