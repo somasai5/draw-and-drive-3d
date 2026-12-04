@@ -17,7 +17,7 @@ const DISTRICT_TINTS = {
 
 export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) {
   const group = new THREE.Group();
-  const count = 120;
+  const count = 91; // 75 bay skyline + 16 non-overlapping West district blocks
 
   const bodyGeo = new THREE.BoxGeometry(1, 1, 1);
   const podiumGeo = new THREE.BoxGeometry(1, 1, 1);
@@ -35,15 +35,17 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
       .replace(
-        '#include <worldpos_vertex>',
-        `#include <worldpos_vertex>
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
         vec4 bwp = vec4(transformed, 1.0);
+        vec3 bwn = objectNormal;
         #ifdef USE_INSTANCING
           bwp = instanceMatrix * bwp;
+          bwn = mat3(instanceMatrix) * bwn;
         #endif
         bwp = modelMatrix * bwp;
         vBldWorldPos = bwp.xyz;
-        vBldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+        vBldNormal = normalize(mat3(modelMatrix) * bwn);`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uNightGlow;\nvarying vec3 vBldWorldPos;\nvarying vec3 vBldNormal;')
@@ -57,8 +59,8 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
         float winMask = step(0.18, gx) * step(gx, 0.82) * step(0.22, gy) * step(gy, 0.80) * (1.0 - isRoof);
         float cellHash = fract(sin(floor(horiz * 0.42) * 12.9898 + floor(vBldWorldPos.y * 0.34) * 78.233) * 43758.5453);
         float isLit = step(0.74, cellHash);
-        vec3 concreteCol = diffuseColor.rgb * vec3(0.24, 0.28, 0.34);
-        vec3 glassCol = mix(vec3(0.08, 0.14, 0.24), vec3(0.95, 0.78, 0.42), isLit);
+        vec3 concreteCol = diffuseColor.rgb * vec3(0.32, 0.36, 0.42);
+        vec3 glassCol = mix(vec3(0.06, 0.14, 0.26), vec3(0.95, 0.78, 0.42), isLit * (0.35 + uNightGlow));
         diffuseColor.rgb = mix(concreteCol, glassCol, winMask);`
       )
       .replace(
@@ -74,11 +76,11 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
       );
   };
   const storefrontMat = new THREE.MeshStandardMaterial({
-    color: '#fef3c7',
-    emissive: '#f59e0b',
-    emissiveIntensity: 0.45,
+    color: '#bae6fd',
+    emissive: '#38bdf8',
+    emissiveIntensity: 0.35,
     roughness: 0.25,
-    metalness: 0.15,
+    metalness: 0.25,
   });
   group.userData.setNightGlow = (v) => {
     uNightGlow.value = v;
@@ -115,20 +117,20 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
       bz = -345 - r2 * 70;
       district = Math.abs(bx) < 95 ? 'downtown' : 'commercial';
     } else {
-      // West landside Commercial & Residential district on paved avenue blocks
+      // West landside Commercial & Residential district (1 clean building per paved block, no overlap)
       const cell = i - 75;
       const gx = cell % 4;
       const gz = Math.floor(cell / 4) % 4;
-      bx = -150 - gx * 36 + (r1 - 0.5) * 8;
-      bz = -110 + gz * 60 + (r2 - 0.5) * 20;
+      bx = -150 - gx * 36;
+      bz = -110 + gz * 60;
       district = r3 > 0.45 ? 'residential' : 'commercial';
     }
 
-    const w = 10 + r1 * 14;
-    const d = 10 + r2 * 14;
+    const w = i < 75 ? (10 + r1 * 14) : (14 + r1 * 6);
+    const d = i < 75 ? (10 + r2 * 14) : (18 + r2 * 10);
     const baseH = district === 'downtown' ? 36 : district === 'commercial' ? 22 : 14;
     const h = baseH + r3 * (district === 'downtown' ? 48 : 22);
-    const yaw = (r1 - 0.5) * 0.22;
+    const yaw = i < 75 ? (r1 - 0.5) * 0.22 : 0;
 
     // 1) Ground-level podium lobby
     const podH = 3.8;
@@ -157,9 +159,9 @@ export function buildProceduralCitySkyline({ glassMat, concreteMat, steelMat }) 
     dummy.updateMatrix();
     crowns.setMatrixAt(i, dummy.matrix);
 
-    // 4) Ground-level illuminated storefront band
-    dummy.position.set(bx, 1.9, bz);
-    dummy.scale.set(w * 1.11, 1.45, d * 1.11);
+    // 4) Ground-level illuminated storefront canopy trim
+    dummy.position.set(bx, 3.6, bz);
+    dummy.scale.set(w * 1.09, 0.45, d * 1.09);
     dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();
     storefronts.setMatrixAt(storeIdx++, dummy.matrix);

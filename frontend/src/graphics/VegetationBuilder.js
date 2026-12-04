@@ -13,6 +13,7 @@ function hash(i, salt) {
 function isValidLand(x, z) {
   if (z < -116 || x > 28) return false; // Stay out of harbor water & right pier
   if (x > -72 && x < 24 && z > -106 && z < 52) return false; // Stay off main circuit pad
+  if (x < -122 && x > -285 && z > -155 && z < 115) return false; // Stay off West city streets & sidewalks
   const h = getTerrainHeightAt(x, z);
   return h >= 0 && h < 26;
 }
