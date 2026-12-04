@@ -59,7 +59,48 @@ export function createAsphaltState(playerProfile, playerPaint) {
       bestSamples: [],
       sampleTimer: 0,
     },
+    collectibles: createCollectibles(),
+    collectedCount: 0,
+    starSetsCompleted: 0,
   };
+}
+
+export function createCollectibles() {
+  const coords = [
+    [0, 1.5, -28], [26, 1.5, 0], [-28, 1.5, 18], [48, 1.5, -42],
+    [-52, 1.5, -36], [68, 1.5, 32], [-66, 1.5, 58], [18, 1.5, 76],
+    [110, 1.5, -18], [-105, 1.5, -12], [135, 1.5, 55], [0, 1.5, -110],
+  ];
+  return coords.map(([x, y, z], i) => ({ id: i + 1, x, y, z, collected: false }));
+}
+
+export function stepCollectibles(state) {
+  if (!state?.collectibles || !state?.player) return 0;
+  const p = state.player;
+  let newlyCollected = 0;
+  for (const star of state.collectibles) {
+    if (star.collected) continue;
+    const dx = (p.x || 0) - star.x;
+    const dy = (p.y || 0) + 0.8 - star.y;
+    const dz = (p.z || 0) - star.z;
+    if (dx * dx + dy * dy + dz * dz < 3.8 * 3.8) {
+      star.collected = true;
+      newlyCollected += 1;
+      state.collectedCount = (state.collectedCount || 0) + 1;
+      p.stuntScore = (p.stuntScore || 0) + 250;
+      p.nitro = Math.min(100, (p.nitro || 0) + 35);
+      p.lastStuntLabel = '⭐ STUNT STAR +250';
+      p.lastStuntTimer = 2.0;
+    }
+  }
+  if (newlyCollected > 0 && state.collectibles.every((c) => c.collected)) {
+    state.starSetsCompleted = (state.starSetsCompleted || 0) + 1;
+    p.stuntScore = (p.stuntScore || 0) + 1000;
+    p.lastStuntLabel = '🌟 ALL 12 STARS! +1000';
+    p.lastStuntTimer = 3.0;
+    for (const c of state.collectibles) c.collected = false;
+  }
+  return newlyCollected;
 }
 
 export function snapCoord(val, grid = 4) {

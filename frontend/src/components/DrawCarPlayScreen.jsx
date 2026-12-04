@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { decodeTrackCode, encodeTrackCode, safeGetItem, safeSetItem } from '../utils/storage';
+import { safeGetItem, safeSetItem } from '../utils/storage';
 import {
   addConstructPiece,
   autoDecorateCity,
@@ -16,21 +16,20 @@ import {
   snapCoord,
   snapToRoadEndpoint,
   stepAsphaltWorld,
+  stepCollectibles,
   stepInteractiveObjects,
   undoConstructPiece,
   validatePiecePlacement,
 } from '../utils/drawCarModes';
+import SettingsPopover from './SettingsPopover';
 import { SIM_CONFIG } from '../config/gameConfig';
 import { detectDefaultQualityTier } from '../graphics/GraphicsManager';
 import { sanitizePieceList } from '../utils/pieceSanitizer';
 import {
   STARTER_BLUEPRINTS,
-  deleteSaveSlot,
   listSaveSlots,
   loadBlueprintFromStorage,
-  loadSlotFromStorage,
   saveBlueprintToStorage,
-  saveSlotToStorage,
 } from '../utils/drawCarCityPresets';
 import { DrawCarArena3D } from '../utils/drawCarArena3D';
 import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
@@ -180,6 +179,7 @@ export default function DrawCarPlayScreen({
   const [timeOfDay, setTimeOfDay] = useState('noon');
   const [dayNightSpeed, setDayNightSpeed] = useState(0);
   const [weather, setWeather] = useState('clear');
+  const [biome, setBiome] = useState('grassland');
   const [roadTheme, setRoadTheme] = useState('asphalt');
   const [quality, setQuality] = useState(() => safeGetItem('dc_quality_tier') || detectDefaultQualityTier());
   const [reduceMotion, setReduceMotion] = useState(() => safeGetItem('dc_reduce_motion') === 'true');
@@ -517,7 +517,7 @@ export default function DrawCarPlayScreen({
     let lastHud = 0;
     let fpsFrames = 0;
     let fpsTimer = lastTime;
-    const prevHud = { speed: -1, nitro: -1, stuntScore: -1, lastStuntLabel: '', pieceCount: -1 };
+    const prevHud = { speed: -1, nitro: -1, stuntScore: -1, lastStuntLabel: '', pieceCount: -1, stars: -1 };
 
     const loop = (now) => {
       rafId = requestAnimationFrame(loop);
@@ -627,6 +627,9 @@ export default function DrawCarPlayScreen({
             events = res.events;
             resolveCarCollision(st, oppRef.current);
           }
+          if (stepCollectibles(st) > 0) {
+            sounds.playLockIn();
+          }
           for (const ev of events) {
             if (ev.type === 'boost_pad' || ev.type === 'ramp_launch' || ev.type === 'ring_bonus' || ev.type === 'loop_complete' || ev.type === 'lap_complete') {
               sounds.playLockIn();
@@ -712,6 +715,7 @@ export default function DrawCarPlayScreen({
           stuntScore: st.stuntScore,
           lastStuntLabel: st.lastStuntLabel,
           pieceCount: st.constructs.length,
+          stars: st.collectibles ? st.collectibles.filter((c) => c.collected).length : 0,
           lapMs: st.race?.active ? Math.round((st.time - st.race.lapStartTime) * 1000) : 0,
           bestLapMs: st.race?.bestLapMs || 0,
         };
@@ -724,6 +728,7 @@ export default function DrawCarPlayScreen({
           nextHud.stuntScore !== prevHud.stuntScore ||
           nextHud.lastStuntLabel !== prevHud.lastStuntLabel ||
           nextHud.pieceCount !== prevHud.pieceCount ||
+          nextHud.stars !== prevHud.stars ||
           Math.floor(nextHud.lapMs / 100) !== Math.floor((prevHud.lapMs || 0) / 100) ||
           nextHud.bestLapMs !== prevHud.bestLapMs
         ) {
@@ -1196,6 +1201,9 @@ export default function DrawCarPlayScreen({
                 ) : (
                   <span className="dc-match-score">★ {hud.stuntScore}</span>
                 )}
+                <span style={{ color: '#fde047', fontSize: '0.74rem', fontWeight: 700 }}>
+                  ⭐ {hud.stars || 0}/12
+                </span>
                 {hud.comboMult > 1 && (
                   <span style={{ color: '#fbbf24', fontSize: '0.74rem', fontWeight: 800 }}>
                     x{hud.comboMult} COMBO
@@ -1278,294 +1286,36 @@ export default function DrawCarPlayScreen({
                 </div>
 
                 {showSettings && (
-                  <div className="dc-popover" onClick={(e) => e.stopPropagation()}>
-                    <div className="dc-pop-row">
-                      <span className="dc-pop-lbl">Time of Day</span>
-                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
-                        {[
-                          { id: 'sunrise', lbl: 'Dawn' },
-                          { id: 'noon', lbl: 'Noon' },
-                          { id: 'golden', lbl: 'Gold' },
-                          { id: 'sunset', lbl: 'Dusk' },
-                          { id: 'night', lbl: 'Night' },
-                        ].map((tod) => (
-                          <button
-                            key={tod.id}
-                            type="button"
-                            className={`dc-seg-btn ${timeOfDay === tod.id ? 'dc-seg-btn--active' : ''}`}
-                            onClick={() => {
-                              setTimeOfDay(tod.id);
-                              arenaRef.current?.setTimeOfDay(tod.id);
-                              sounds.playClick();
-                            }}
-                          >
-                            {tod.lbl}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="dc-pop-row">
-                      <span className="dc-pop-lbl">Day/Night Cycle</span>
-                      <div className="dc-seg">
-                        {[
-                          { val: 0, lbl: 'Off' },
-                          { val: 1, lbl: 'Slow' },
-                          { val: 3, lbl: 'Fast' },
-                        ].map((sp) => (
-                          <button
-                            key={sp.val}
-                            type="button"
-                            className={`dc-seg-btn ${dayNightSpeed === sp.val ? 'dc-seg-btn--active' : ''}`}
-                            onClick={() => {
-                              setDayNightSpeed(sp.val);
-                              arenaRef.current?.setDayNightSpeed(sp.val);
-                              sounds.playClick();
-                            }}
-                          >
-                            {sp.lbl}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="dc-pop-row">
-                      <span className="dc-pop-lbl">Weather</span>
-                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                        {[
-                          { id: 'clear', lbl: 'Clear' },
-                          { id: 'overcast', lbl: 'Cloud' },
-                          { id: 'rain', lbl: 'Rain' },
-                          { id: 'fog', lbl: 'Fog' },
-                        ].map((w) => (
-                          <button
-                            key={w.id}
-                            type="button"
-                            className={`dc-seg-btn ${weather === w.id ? 'dc-seg-btn--active' : ''}`}
-                            onClick={() => {
-                              setWeather(w.id);
-                              stateRef.current.weather = w.id;
-                              arenaRef.current?.setWeather(w.id);
-                              sounds.playClick();
-                            }}
-                          >
-                            {w.lbl}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="dc-pop-row">
-                      <span className="dc-pop-lbl">Road Surface</span>
-                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                        {[
-                          { id: 'asphalt', lbl: 'Asphalt' },
-                          { id: 'neon', lbl: 'Neon' },
-                          { id: 'orange', lbl: 'Stunt' },
-                          { id: 'dirt', lbl: 'Dirt' },
-                        ].map((rt) => (
-                          <button
-                            key={rt.id}
-                            type="button"
-                            className={`dc-seg-btn ${roadTheme === rt.id ? 'dc-seg-btn--active' : ''}`}
-                            onClick={() => {
-                              setRoadTheme(rt.id);
-                              arenaRef.current?.setRoadTheme(rt.id);
-                              sounds.playClick();
-                            }}
-                          >
-                            {rt.lbl}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="dc-pop-row">
-                      <span className="dc-pop-lbl">Graphics</span>
-                      <div className="dc-seg" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                        {['low', 'medium', 'high', 'ultra'].map((q) => (
-                          <button
-                            key={q}
-                            type="button"
-                            className={`dc-seg-btn ${quality === q ? 'dc-seg-btn--active' : ''}`}
-                            onClick={() => {
-                              setQuality(q);
-                              arenaRef.current?.setQuality(q);
-                              sounds.playClick();
-                            }}
-                          >
-                            {q === 'low' ? 'Low' : q === 'medium' ? 'Med' : q === 'high' ? 'High' : 'Ultra'}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="dc-pop-actions">
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          respawnCar(stateRef.current);
-                          sounds.playClick();
-                          setShowSettings(false);
-                          showToast('Respawned');
-                        }}
-                      >
-                        ↺ Respawn
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          const next = sounds.toggleMusic();
-                          setMusicOn(next);
-                          sounds.playClick();
-                        }}
-                      >
-                        🎵 Music: {musicOn ? 'ON' : 'OFF'}
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          const next = !underglow;
-                          setUnderglow(next);
-                          arenaRef.current?.setUnderglow(next);
-                          sounds.playClick();
-                        }}
-                      >
-                        ✨ Glow: {underglow ? 'ON' : 'OFF'}
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          try {
-                            const code = encodeTrackCode(stateRef.current.constructs || []);
-                            navigator.clipboard?.writeText(code);
-                            sounds.playLockIn();
-                            showToast('Track code copied!');
-                          } catch {
-                            showToast('Could not copy track');
-                          }
-                        }}
-                      >
-                        📋 Copy Track
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          const code = window.prompt('Paste Track Code:');
-                          if (!code) return;
-                          try {
-                            const { name: trackName, pieces } = decodeTrackCode(code);
-                            const clean = sanitizePieceList(pieces);
-                            if (clean.length === 0) throw new Error('Empty');
-                            loadBlueprint(stateRef.current, clean);
-                            rapierRef.current?.syncConstructs(stateRef.current.constructs);
-                            sendConstruct('load_blueprint', clean);
-                            sounds.playLockIn();
-                            setShowSettings(false);
-                            showToast(`Loaded "${trackName}" (${clean.length} pieces)!`);
-                          } catch {
-                            showToast('Invalid track code');
-                          }
-                        }}
-                      >
-                        📥 Paste Track
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          setShowSettings(false);
-                          setPhotoMode(true);
-                        }}
-                      >
-                        📷 Photo (P)
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          setShowSettings(false);
-                          setShowHelp(true);
-                        }}
-                      >
-                        ? Keys
-                      </button>
-                      <button
-                        type="button"
-                        className="dc-pop-action"
-                        onClick={() => {
-                          const next = !reduceMotion;
-                          setReduceMotion(next);
-                          safeSetItem('dc_reduce_motion', next);
-                          arenaRef.current?.setReduceMotion(next);
-                          sounds.playClick();
-                        }}
-                      >
-                        {reduceMotion ? '🧘 Motion: Reduced' : '🎥 Motion: Full'}
-                      </button>
-                    </div>
-                    <div className="dc-pop-section" style={{ marginTop: 8 }}>
-                      <div className="dc-pop-label">LOCAL SAVE SLOTS</div>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                        {saveSlots.map((s) => (
-                          <div key={s.slot} style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: '0.72rem' }}>
-                            <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#e2e8f0' }}>
-                              {s.pieceCount > 0 ? `${s.name} (${s.pieceCount})` : s.name}
-                            </span>
-                            <button
-                              type="button"
-                              className="dc-pop-action"
-                              style={{ padding: '3px 7px', fontSize: '0.68rem' }}
-                              onClick={() => {
-                                const label = window.prompt('Name for this save slot:', s.pieceCount > 0 ? s.name : `Track ${s.slot + 1}`);
-                                if (label === null) return;
-                                saveSlotToStorage(s.slot, label, stateRef.current.constructs || []);
-                                setSaveSlots(listSaveSlots());
-                                sounds.playLockIn();
-                                showToast(`Saved to Slot ${s.slot + 1}`);
-                              }}
-                            >
-                              Save
-                            </button>
-                            {s.pieceCount > 0 && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="dc-pop-action"
-                                  style={{ padding: '3px 7px', fontSize: '0.68rem' }}
-                                  onClick={() => {
-                                    const loaded = loadSlotFromStorage(s.slot);
-                                    const clean = sanitizePieceList(loaded?.pieces || []);
-                                    if (clean.length === 0) return;
-                                    loadBlueprint(stateRef.current, clean);
-                                    rapierRef.current?.syncConstructs(stateRef.current.constructs);
-                                    sendConstruct('load_blueprint', clean);
-                                    sounds.playLockIn();
-                                    setShowSettings(false);
-                                    showToast(`Loaded ${loaded.name}`);
-                                  }}
-                                >
-                                  Load
-                                </button>
-                                <button
-                                  type="button"
-                                  className="dc-pop-action"
-                                  style={{ padding: '3px 6px', fontSize: '0.68rem' }}
-                                  title="Delete slot"
-                                  onClick={() => {
-                                    deleteSaveSlot(s.slot);
-                                    setSaveSlots(listSaveSlots());
-                                  }}
-                                >
-                                  ✕
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+                  <SettingsPopover
+                    timeOfDay={timeOfDay}
+                    setTimeOfDay={setTimeOfDay}
+                    dayNightSpeed={dayNightSpeed}
+                    setDayNightSpeed={setDayNightSpeed}
+                    weather={weather}
+                    setWeather={setWeather}
+                    biome={biome}
+                    setBiome={setBiome}
+                    roadTheme={roadTheme}
+                    setRoadTheme={setRoadTheme}
+                    quality={quality}
+                    setQuality={setQuality}
+                    musicOn={musicOn}
+                    setMusicOn={setMusicOn}
+                    underglow={underglow}
+                    setUnderglow={setUnderglow}
+                    reduceMotion={reduceMotion}
+                    setReduceMotion={setReduceMotion}
+                    saveSlots={saveSlots}
+                    setSaveSlots={setSaveSlots}
+                    arenaRef={arenaRef}
+                    stateRef={stateRef}
+                    rapierRef={rapierRef}
+                    sendConstruct={sendConstruct}
+                    setShowSettings={setShowSettings}
+                    setPhotoMode={setPhotoMode}
+                    setShowHelp={setShowHelp}
+                    showToast={showToast}
+                  />
                 )}
               </div>
             </>

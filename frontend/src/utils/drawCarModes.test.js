@@ -15,6 +15,7 @@ import {
   smoothRoadPoints,
   snapCoord,
   stepAsphaltWorld,
+  stepCollectibles,
   undoConstructPiece,
   validatePiecePlacement,
 } from './drawCarModes.js';
@@ -206,5 +207,32 @@ describe('drawCarModes', () => {
     const res = stepAsphaltWorld(state, { forward: true }, 1 / 60);
     assert.ok(state.player.vy > 15, 'Expected Jump Pad to launch car vertically');
     assert.ok(res.events.some((e) => e.type === 'ramp_launch'));
+  });
+
+  it('collects Stunt Stars for score + nitro and respawns a fresh set when all 12 are collected', () => {
+    const profile = buildCarProfileFromStroke(STARTER_STROKES.coupe);
+    const state = createAsphaltState(profile, 'cobalt');
+    assert.equal(state.collectibles.length, 12);
+
+    state.player.nitro = 40;
+    const first = state.collectibles[0];
+    state.player.x = first.x;
+    state.player.y = first.y;
+    state.player.z = first.z;
+    const hit1 = stepCollectibles(state);
+    assert.equal(hit1, 1);
+    assert.equal(first.collected, true);
+    assert.equal(state.player.stuntScore, 250);
+    assert.equal(state.player.nitro, 75);
+
+    // Collect remaining 11 stars
+    for (let i = 1; i < state.collectibles.length; i++) {
+      state.player.x = state.collectibles[i].x;
+      state.player.y = state.collectibles[i].y;
+      state.player.z = state.collectibles[i].z;
+      stepCollectibles(state);
+    }
+    assert.equal(state.starSetsCompleted, 1);
+    assert.ok(state.collectibles.every((c) => !c.collected), 'Expected all 12 stars to respawn after full set');
   });
 });

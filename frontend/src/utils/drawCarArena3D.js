@@ -28,7 +28,7 @@ import {
   createRacingCurbTexture,
   createSkyscraperTextures,
 } from './drawCarCityPresets';
-import { CAMERA_CONFIG, QUALITY_PRESETS, TIME_OF_DAY_PRESETS } from '../config/gameConfig';
+import { BIOME_PRESETS, CAMERA_CONFIG, QUALITY_PRESETS, TIME_OF_DAY_PRESETS } from '../config/gameConfig';
 import { TERRAIN_SEGS, TERRAIN_SIZE, getTerrainHeightAt } from './terrain';
 import { GraphicsManager } from '../graphics/GraphicsManager';
 import { createHarborWaterMaterial, createWaterNormalTexture } from '../graphics/WaterMaterial';
@@ -618,6 +618,8 @@ export class DrawCarArena3D {
         );
     };
 
+    this.terrainMat = terrainMat;
+    this.biome = 'grassland';
     this.horizonRing = new THREE.Mesh(hillsGeo, terrainMat);
     this.horizonRing.receiveShadow = true;
     this.scene.add(this.horizonRing);
@@ -869,6 +871,23 @@ export class DrawCarArena3D {
     const map = { asphalt: 0, neon: 1, orange: 2, dirt: 3 };
     if (this.constructMats?.asphalt?.userData?.uRoadTheme) {
       this.constructMats.asphalt.userData.uRoadTheme.value = map[theme] ?? 0;
+    }
+  }
+
+  setBiome(biomeKey = 'grassland') {
+    const preset = BIOME_PRESETS[biomeKey] || BIOME_PRESETS.grassland;
+    this.biome = BIOME_PRESETS[biomeKey] ? biomeKey : 'grassland';
+    if (this.terrainMat) {
+      this.terrainMat.color.set(preset.terrainTint);
+    }
+    if (preset.fogTint && this.scene.fog) {
+      this.scene.fog.color.set(preset.fogTint);
+      this.scene.background = new THREE.Color(preset.fogTint);
+    } else {
+      this.setTimeOfDay(this.timeOfDay || 'noon');
+    }
+    if (this.vegetation) {
+      this.vegetation.grassMesh.visible = Boolean(preset.grassVisible) && this.qualityKey !== 'low';
     }
   }
 
@@ -1344,6 +1363,36 @@ export class DrawCarArena3D {
     }
   }
 
+  _syncCollectibles(collectibles = [], time = 0) {
+    if (!collectibles.length) return;
+    if (!this.collectibleMeshes) {
+      this.collectibleMeshes = new Map();
+      this._starGeo = new THREE.OctahedronGeometry(0.95, 0);
+      this._starMat = new THREE.MeshStandardMaterial({
+        color: '#fde047',
+        emissive: '#f59e0b',
+        emissiveIntensity: 1.35,
+        roughness: 0.2,
+        metalness: 0.7,
+      });
+    }
+    for (let i = 0; i < collectibles.length; i++) {
+      const star = collectibles[i];
+      let mesh = this.collectibleMeshes.get(star.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(this._starGeo, this._starMat);
+        this.collectibleMeshes.set(star.id, mesh);
+        this.scene.add(mesh);
+      }
+      mesh.visible = !star.collected;
+      if (mesh.visible) {
+        const yGround = getTerrainHeightAt(star.x, star.z);
+        mesh.position.set(star.x, yGround + (star.y || 1.5) + Math.sin(time * 3 + star.id) * 0.35, star.z);
+        mesh.rotation.y = time * 2.2 + star.id;
+      }
+    }
+  }
+
   _syncConstructs(constructs = []) {
     const activeIds = new Set(constructs.map((c) => c.id));
     for (const [id, mesh] of this.renderedIds.entries()) {
@@ -1529,6 +1578,7 @@ export class DrawCarArena3D {
     const focusZ = buildMode ? this.buildTargetZ : p.z;
 
     this._syncConstructs(state.constructs || []);
+    this._syncCollectibles(state.collectibles || [], state.time || 0);
     this._updateTraffic(state.constructs || [], safeDt);
     if (this.harborBoats) {
       for (const b of this.harborBoats) {
@@ -1544,7 +1594,8 @@ export class DrawCarArena3D {
     }
 
     if (this.vegetation) {
-      this.vegetation.grassMesh.visible = this.qualityKey !== 'low';
+      const biomePreset = BIOME_PRESETS[this.biome] || BIOME_PRESETS.grassland;
+      this.vegetation.grassMesh.visible = Boolean(biomePreset.grassVisible) && this.qualityKey !== 'low';
       this.vegetation.uWindTime.value = state.time;
       this.vegetation.uWindStrength.value = this.weather === 'rain' ? 1.85 : 1.0;
     }

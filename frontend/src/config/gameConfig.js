@@ -222,3 +222,10 @@ export const TIME_OF_DAY_PRESETS = {
   },
 };
 TIME_OF_DAY_PRESETS.day = TIME_OF_DAY_PRESETS.noon;
+
+export const BIOME_PRESETS = {
+  grassland: { label: '🌿 Grassland', terrainTint: '#ffffff', fogTint: null, grassVisible: true },
+  desert: { label: '🏜️ Desert', terrainTint: '#d9a45b', fogTint: '#e7cba3', grassVisible: false },
+  snow: { label: '❄️ Snow', terrainTint: '#dbeafe', fogTint: '#e2e8f0', grassVisible: false },
+  neon: { label: '🌆 Neon', terrainTint: '#1e1b4b', fogTint: '#0f172a', grassVisible: false },
+};
