@@ -33,7 +33,7 @@ import {
 } from '../utils/drawCarCityPresets';
 import { DrawCarArena3D } from '../utils/drawCarArena3D';
 import { WORLD_LANDMARKS_META } from '../graphics/WorldLandmarks';
-import { addTerrainSculpt, getTerrainHeightAt } from '../utils/terrain';
+import { addTerrainSculpt, clearTerrainSculpts, getTerrainHeightAt } from '../utils/terrain';
 import { sounds } from '../utils/audio';
 import {
   formatKeyLabel,
@@ -171,6 +171,8 @@ export default function DrawCarPlayScreen({
   const [walkMode, setWalkMode] = useState(false);
   const [photoFov, setPhotoFov] = useState(50);
   const [underglow, setUnderglow] = useState(true);
+  const [showGhost, setShowGhost] = useState(true);
+  const showGhostRef = useRef(true);
   const [musicOn, setMusicOn] = useState(() => sounds.isMusicEnabled());
   const [activeTab, setActiveTab] = useState('roads');
   const [buildTool, setBuildTool] = useState('road');
@@ -463,6 +465,7 @@ export default function DrawCarPlayScreen({
   }, []);
 
   useEffect(() => { gridSizeRef.current = gridSize; }, [gridSize]);
+  useEffect(() => { showGhostRef.current = showGhost; }, [showGhost]);
 
   useEffect(() => {
     if (!rebindingAction) return undefined;
@@ -498,6 +501,11 @@ export default function DrawCarPlayScreen({
         for (const piece of msg.pieces || []) {
           addConstructPiece(st, piece);
         }
+        if (Array.isArray(msg.sculpts)) {
+          clearTerrainSculpts();
+          for (const s of msg.sculpts) addTerrainSculpt(s.x, s.z, s.delta, s.radius);
+          arenaRef.current?.refreshTerrainGeometry();
+        }
       } else if (msg.type === 'DRAWCAR_OPP_POS') {
         Object.assign(oppRef.current, {
           x: msg.x ?? oppRef.current.x,
@@ -519,6 +527,11 @@ export default function DrawCarPlayScreen({
           }
         } else if (msg.action === 'clear') {
           clearConstructs(st);
+          clearTerrainSculpts();
+          arenaRef.current?.refreshTerrainGeometry();
+        } else if (msg.action === 'sculpt' && msg.stamp) {
+          addTerrainSculpt(msg.stamp.x, msg.stamp.z, msg.stamp.delta, msg.stamp.radius);
+          arenaRef.current?.refreshTerrainGeometry();
         } else if (msg.action === 'undo') {
           undoConstructPiece(st);
         } else if (msg.action === 'remove' && msg.id != null) {
@@ -850,6 +863,7 @@ export default function DrawCarPlayScreen({
         walkMode: walkModeRef.current,
         walker: walkerRef.current,
         opponent: oppRef.current,
+        showGhost: showGhostRef.current,
         dt: rawDt,
         debugBuffers,
       });
@@ -996,6 +1010,7 @@ export default function DrawCarPlayScreen({
       const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
       addTerrainSculpt(pt.x, pt.z, delta, 20);
       arenaRef.current?.refreshTerrainGeometry();
+      if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'sculpt', x: pt.x, z: pt.z, delta, radius: 20 });
       sounds.playClick();
       showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
       return;
@@ -1071,6 +1086,7 @@ export default function DrawCarPlayScreen({
       const delta = tool === 'sculpt_up' ? 2.5 : -2.5;
       addTerrainSculpt(pt.x, pt.z, delta, 20);
       arenaRef.current?.refreshTerrainGeometry();
+      if (isOnline) onSendPacket?.({ type: 'DRAWCAR_CONSTRUCT', action: 'sculpt', x: pt.x, z: pt.z, delta, radius: 20 });
       sounds.playClick();
       showToast(tool === 'sculpt_up' ? '⛰️ Raised terrain' : '🕳️ Lowered terrain');
       return;
@@ -1363,6 +1379,8 @@ export default function DrawCarPlayScreen({
                     setMusicOn={setMusicOn}
                     underglow={underglow}
                     setUnderglow={setUnderglow}
+                    showGhost={showGhost}
+                    setShowGhost={setShowGhost}
                     reduceMotion={reduceMotion}
                     setReduceMotion={setReduceMotion}
                     colorblindMode={colorblindMode}

@@ -1480,7 +1480,7 @@ export class DrawCarArena3D {
     return grp;
   }
 
-  renderState(state, { buildMode = false, photoMode = false, walkMode = false, walker = null, opponent = null, dt = 1 / 60, debugBuffers = null } = {}) {
+  renderState(state, { buildMode = false, photoMode = false, walkMode = false, walker = null, opponent = null, showGhost = true, dt = 1 / 60, debugBuffers = null } = {}) {
     const safeDt = Math.min(0.1, Math.max(0.001, dt));
     const p = state.player;
     if (!this.carMesh) {
@@ -1526,7 +1526,7 @@ export class DrawCarArena3D {
       this.headlightCone.visible = this.timeOfDay === 'night';
     }
 
-    if (!buildMode && state.race) {
+    if (!buildMode && showGhost && state.race) {
       const gp = sampleGhostPose(state.race, state.time);
       if (gp) {
         if (!this.ghostCarMesh) {

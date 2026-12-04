@@ -27,6 +27,8 @@ export default function SettingsPopover({
   setMusicOn,
   underglow,
   setUnderglow,
+  showGhost,
+  setShowGhost,
   reduceMotion,
   setReduceMotion,
   colorblindMode,
@@ -220,6 +222,17 @@ export default function SettingsPopover({
           }}
         >
           ✨ Glow: {underglow ? 'ON' : 'OFF'}
+        </button>
+        <button
+          type="button"
+          className="dc-pop-action"
+          onClick={() => {
+            const next = !showGhost;
+            setShowGhost(next);
+            sounds.playClick();
+          }}
+        >
+          👻 Ghost: {showGhost ? 'ON' : 'OFF'}
         </button>
         <button
           type="button"

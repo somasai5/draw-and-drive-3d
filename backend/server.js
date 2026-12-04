@@ -284,10 +284,23 @@ wss.on('connection', (ws) => {
         }
       } else if (action === 'clear') {
         room.pieces = [];
+        room.sculpts = [];
         room.worldVersion++;
         const out = { type: 'DRAWCAR_OPP_CONSTRUCT', action: 'clear', worldVersion: room.worldVersion };
         send(room.hostWs, out);
         send(room.guestWs, out);
+      } else if (action === 'sculpt') {
+        if (!Array.isArray(room.sculpts)) room.sculpts = [];
+        const stamp = {
+          x: finiteNum(msg.x, 0, -900, 900),
+          z: finiteNum(msg.z, 0, -900, 900),
+          delta: finiteNum(msg.delta, 2.5, -12, 12),
+          radius: finiteNum(msg.radius, 20, 6, 60),
+        };
+        room.sculpts.push(stamp);
+        if (room.sculpts.length > 64) room.sculpts.shift();
+        room.worldVersion++;
+        send(oppWs, { type: 'DRAWCAR_OPP_CONSTRUCT', action: 'sculpt', stamp, worldVersion: room.worldVersion });
       } else if (action === 'load_blueprint' && Array.isArray(msg.pieces)) {
         room.pieces = [];
         for (const rawP of msg.pieces.slice(0, MAX_PIECES_PER_ROOM)) {
@@ -299,7 +312,7 @@ wss.on('connection', (ws) => {
           }
         }
         room.worldVersion++;
-        const snap = { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, worldVersion: room.worldVersion };
+        const snap = { type: 'DRAWCAR_WORLD_SNAPSHOT', pieces: room.pieces, sculpts: room.sculpts || [], worldVersion: room.worldVersion };
         send(room.hostWs, snap);
         send(room.guestWs, snap);
       }
