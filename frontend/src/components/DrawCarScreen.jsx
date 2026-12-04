@@ -326,7 +326,14 @@ export default function DrawCarScreen({
           onPointerCancel={() => { orbitRef.current.active = false; }}
         >
           <div ref={stage3DRef} style={{ width: '100%', height: '100%' }} />
-          <div className="drawcar-pane-label">Live 3D Garage (Drag to Orbit)</div>
+          <div className="drawcar-pane-label">
+            Live 3D Garage (Drag to Orbit)
+            {carProfile.valid && carProfile.archetype && (
+              <span style={{ marginLeft: 8, color: '#38bdf8', fontWeight: 800 }}>
+                · {carProfile.archetype.label}
+              </span>
+            )}
+          </div>
           {carProfile.valid && (
             <div className="drawcar-stats-chip">
               <div className="drawcar-stat-item">

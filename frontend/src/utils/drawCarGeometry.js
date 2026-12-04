@@ -148,6 +148,15 @@ export function buildCarProfileFromStroke(rawPoints) {
   const topSpeed = Math.round(Math.max(115, Math.min(210, 215 - area * 16)));
   const armor = Math.round(Math.max(90, Math.min(280, 75 + area * 48)));
 
+  let archetype = { id: 'coupe', label: '🏎️ Street GT', perk: 'Balanced grip & speed' };
+  if (scaledH <= 0.92 && topSpeed >= 182) {
+    archetype = { id: 'hypercar', label: '⚡ Aero Hypercar', perk: 'Low-drag top speed' };
+  } else if (scaledH >= 1.25 || area >= 2.65) {
+    archetype = { id: 'bruiser', label: '🛡️ Heavy Bruiser', perk: 'Max armor & smash mass' };
+  } else if (area <= 1.35) {
+    archetype = { id: 'buggy', label: '🚙 Stunt Buggy', perk: 'Featherweight airtime' };
+  }
+
   return {
     valid: true,
     profile2D,
@@ -155,6 +164,7 @@ export function buildCarProfileFromStroke(rawPoints) {
     roofY: Number(scaledH.toFixed(2)),
     frontAxle: 0.98,
     rearAxle: -0.98,
+    archetype,
     stats: {
       massKg,
       topSpeed,

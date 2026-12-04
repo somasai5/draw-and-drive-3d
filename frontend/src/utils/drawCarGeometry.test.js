@@ -15,6 +15,7 @@ describe('drawCarGeometry', () => {
     assert.ok(coupe.profile2D.length >= 8);
     assert.ok(truck.stats.armor > coupe.stats.armor, 'larger truck body should have more armor');
     assert.ok(coupe.stats.topSpeed >= truck.stats.topSpeed, 'sleeker coupe should be faster');
+    assert.ok(coupe.archetype?.label && truck.archetype?.label, 'should classify drawn car archetype');
   });
 
   it('rejects tiny dots or empty strokes with a clear message', () => {
