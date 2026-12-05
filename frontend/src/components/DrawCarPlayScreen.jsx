@@ -1773,7 +1773,7 @@ export default function DrawCarPlayScreen({
           </div>
         )}
         {!buildMode && !cleanHud && hud.lastStuntLabel && (
-          <div className="dc-stunt-banner">{hud.lastStuntLabel}</div>
+          <div role="status" aria-live="polite" className="dc-stunt-banner">{hud.lastStuntLabel}</div>
         )}
 
         {photoMode ? (

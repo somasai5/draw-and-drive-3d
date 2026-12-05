@@ -133,6 +133,8 @@ export class DrawCarArena3D {
 
     this.photoCam = { active: false, yaw: 0.6, pitch: 0.25, dist: 10, fov: 50 };
     this.camShake = 0;
+    this.camLandingDip = 0;
+    this._wasPlayerGrounded = true;
     this.underglowEnabled = true;
 
     this.carMesh = null;
@@ -2374,8 +2376,15 @@ export class DrawCarArena3D {
       this.camera.position.copy(this.camPos);
       this.camera.lookAt(this.camLook);
     } else {
+      if (!this._wasPlayerGrounded && p.grounded && !this.reduceMotion) {
+        this.camLandingDip = Math.min(0.45, Math.max(this.camLandingDip, 0.22 + Math.min(0.23, Math.abs(p.vy || 0) * 0.025)));
+      }
+      this._wasPlayerGrounded = Boolean(p.grounded);
+
       const fwdX = -Math.sin(p.yaw);
       const fwdZ = -Math.cos(p.yaw);
+      const rightX = Math.cos(p.yaw);
+      const rightZ = -Math.sin(p.yaw);
       const speedRatio = Math.min(1, p.speed / 28);
       let dist = p.boosting ? 11.2 : 9.0;
       let height = p.boosting ? 4.3 : 3.85;
@@ -2391,8 +2400,9 @@ export class DrawCarArena3D {
 
       const posAlpha = 1 - Math.exp(-CAMERA_CONFIG.drivePosDamping * safeDt);
       const lookAlpha = 1 - Math.exp(-CAMERA_CONFIG.driveLookDamping * safeDt);
+      const turnLead = this.reduceMotion ? 0 : Math.max(-2.2, Math.min(2.2, yawRate * 14)) * speedRatio;
       this._tmpTargetPos.set(p.x - fwdX * dist, p.y + height, p.z - fwdZ * dist);
-      this._tmpTargetLook.set(p.x + fwdX * lookFwd, p.y + 0.9, p.z + fwdZ * lookFwd);
+      this._tmpTargetLook.set(p.x + fwdX * lookFwd + rightX * turnLead, p.y + 0.9, p.z + fwdZ * lookFwd + rightZ * turnLead);
       if (this.driveCamMode !== 'hood') {
         this._clampCameraOcclusion(p.x, p.y + 1.15, p.z, this._tmpTargetPos);
       }
@@ -2407,6 +2417,12 @@ export class DrawCarArena3D {
       }
 
       this.camera.position.copy(this.camPos);
+      if (!this.reduceMotion && this.camLandingDip > 0.002) {
+        this.camera.position.y -= this.camLandingDip;
+        this.camLandingDip *= Math.exp(-12 * safeDt);
+      } else {
+        this.camLandingDip = 0;
+      }
       if (!this.reduceMotion && this.camShake > 0.002) {
         this.camera.position.x += (Math.random() - 0.5) * this.camShake;
         this.camera.position.y += (Math.random() - 0.5) * this.camShake * 0.7;
