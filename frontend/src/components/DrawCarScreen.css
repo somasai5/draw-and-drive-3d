@@ -47,7 +47,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  transition:
+    background 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .drawcar-pill:hover {
@@ -56,7 +59,7 @@
 }
 
 .drawcar-pill:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 .drawcar-pill--active {
@@ -71,6 +74,14 @@
   border-radius: 999px;
   border: 2px solid rgba(255, 255, 255, 0.35);
   cursor: pointer;
+  transition:
+    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.drawcar-paint:active {
+  transform: scale(0.92);
 }
 
 .drawcar-paint.is-selected {
@@ -93,6 +104,23 @@
   overflow: hidden;
   border: 1px solid rgba(56, 189, 248, 0.28);
   background: radial-gradient(circle at 50% 45%, rgba(14, 165, 233, 0.08), #080d1a 75%);
+  animation: drawcarPaneIn 0.32s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.drawcar-pane:nth-child(2) {
+  animation-delay: 60ms;
+}
+
+@keyframes drawcarPaneIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   display: flex;
   flex-direction: column;
