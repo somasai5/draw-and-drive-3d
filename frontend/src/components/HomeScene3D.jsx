@@ -161,11 +161,39 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
     }
     const moteGeo = new THREE.BufferGeometry();
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
-    const moteMat = new THREE.PointsMaterial({
-      color: '#7dd3fc',
-      size: 0.09,
+    const moteMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uDpr: { value: Math.min(window.devicePixelRatio || 1, 1.75) },
+      },
       transparent: true,
-      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: `
+        uniform float uTime;
+        uniform float uDpr;
+        varying float vSeed;
+        void main() {
+          vec3 p = position;
+          vSeed = p.x * 0.37 + p.z * 0.53;
+          p.y += sin(uTime * 1.15 + vSeed * 2.0) * 0.38;
+          p.x += cos(uTime * 0.65 + p.y) * 0.16;
+          vec4 mv = modelViewMatrix * vec4(p, 1.0);
+          gl_PointSize = clamp(24.0 * uDpr / max(1.0, -mv.z), 2.0, 14.0);
+          gl_Position = projectionMatrix * mv;
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying float vSeed;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          if (d > 0.5) discard;
+          float glow = smoothstep(0.5, 0.06, d);
+          vec3 col = mix(vec3(0.22, 0.74, 0.97), vec3(0.98, 0.75, 0.14), 0.5 + 0.5 * sin(vSeed + uTime * 0.8));
+          gl_FragColor = vec4(col, glow * 0.68);
+        }
+      `,
     });
     const motes = new THREE.Points(moteGeo, moteMat);
     scene.add(motes);
@@ -215,6 +243,7 @@ export default function HomeScene3D({ paintId = 'cobalt', presetKey = 'coupe' })
       last = now;
       if (!reducedMotion) {
         t += dt;
+        moteMat.uniforms.uTime.value = t;
         carHolder.rotation.y += dt * 0.38;
         motes.rotation.y -= dt * 0.06;
         stuntArch.rotation.z = Math.sin(t * 0.7) * 0.08;

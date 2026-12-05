@@ -2,11 +2,18 @@ import * as THREE from 'three';
 
 export function disposeObject3D(obj) {
   if (!obj) return;
+  const disposeMat = (m) => {
+    if (!m || m.userData?.sharedMaterial) return;
+    for (const key of Object.keys(m)) {
+      const val = m[key];
+      if (val && typeof val === 'object' && val.isTexture) {
+        val.dispose();
+      }
+    }
+    m.dispose();
+  };
   obj.traverse((child) => {
     if (child.geometry) child.geometry.dispose();
-    const disposeMat = (m) => {
-      if (m && !m.userData?.sharedMaterial) m.dispose();
-    };
     if (child.material && !child.userData?.sharedMaterial) {
       if (Array.isArray(child.material)) child.material.forEach(disposeMat);
       else disposeMat(child.material);
