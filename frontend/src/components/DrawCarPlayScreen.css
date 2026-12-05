@@ -169,6 +169,19 @@
   flex-direction: column;
   gap: 10px;
   z-index: 35;
+  transform-origin: top right;
+  animation: dcPopoverIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes dcPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
 .dc-pop-row {
@@ -227,10 +240,17 @@
   font-size: 0.74rem;
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background 0.16s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dc-pop-action:hover {
   background: rgba(255, 255, 255, 0.12);
+}
+
+.dc-pop-action:active {
+  transform: scale(0.97);
 }
 
 /* ── Floating Toasts & Stunt Banner ──────────────────────────────────────── */
