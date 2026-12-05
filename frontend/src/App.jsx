@@ -3,7 +3,33 @@ import HomeScene3D from './components/HomeScene3D';
 import { CAR_PAINTS } from './utils/drawCarGeometry';
 import './App.css';
 
-const DrawCarScreen = lazy(() => import('./components/DrawCarScreen'));
+const loadDrawCarScreen = () => import('./components/DrawCarScreen');
+const DrawCarScreen = lazy(loadDrawCarScreen);
+
+const SHOWROOM_PRESETS = ['coupe', 'truck'];
+
+const HUB_FEATURES = (
+  <div className="hub-features" aria-hidden="true">
+    <div className="hub-feature-pill">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
+      </svg>
+      <span>Sketch Car</span>
+    </div>
+    <div className="hub-feature-pill">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M3 21h18M5 21V7l7-4 7 4v14" />
+      </svg>
+      <span>Build City</span>
+    </div>
+    <div className="hub-feature-pill">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" />
+      </svg>
+      <span>Free-Roam</span>
+    </div>
+  </div>
+);
 
 const WS_URL = import.meta.env.VITE_WS_URL || (
   typeof window !== 'undefined'
@@ -322,7 +348,7 @@ export default function App() {
           </div>
 
           <div className="hub-showroom-bar" role="group" aria-label="3D showroom preview controls">
-            {['coupe', 'truck'].map((key) => (
+            {SHOWROOM_PRESETS.map((key) => (
               <button
                 key={key}
                 type="button"
@@ -397,42 +423,28 @@ export default function App() {
             </>
           ) : (
             <>
-              <div className="hub-features" aria-hidden="true">
-                <div className="hub-feature-pill">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" />
-                  </svg>
-                  <span>Sketch Car</span>
-                </div>
-                <div className="hub-feature-pill">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M3 21h18M5 21V7l7-4 7 4v14" />
-                  </svg>
-                  <span>Build City</span>
-                </div>
-                <div className="hub-feature-pill">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" />
-                  </svg>
-                  <span>Free-Roam</span>
-                </div>
-              </div>
+              {HUB_FEATURES}
 
               <div>
                 <label htmlFor="dc-driver-name" className="hub-field-label">Driver Callsign</label>
                 <input
                   id="dc-driver-name"
+                  name="driverName"
                   className="hub-input"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={18}
-                  placeholder="Your driver name"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="Driver_123…"
                 />
               </div>
 
               <button
                 type="button"
                 className="hub-btn hub-btn--solo"
+                onMouseEnter={() => void loadDrawCarScreen()}
+                onFocus={() => void loadDrawCarScreen()}
                 onClick={() => {
                   setIsOnline(false);
                   setIsHost(true);
@@ -451,6 +463,8 @@ export default function App() {
                   type="button"
                   disabled={connecting}
                   className="hub-btn hub-btn--online"
+                  onMouseEnter={() => void loadDrawCarScreen()}
+                  onFocus={() => void loadDrawCarScreen()}
                   onClick={() => connectWs((ws) => ws.send(JSON.stringify({ type: 'CREATE_ROOM', name })))}
                 >
                   {connecting ? 'Connecting…' : 'Create Online Room'}
@@ -458,9 +472,11 @@ export default function App() {
                 <div className="hub-join-row">
                   <input
                     aria-label="Room code"
+                    name="roomCode"
                     className="hub-input"
                     value={joinInput}
                     onChange={(e) => setJoinInput(e.target.value.toUpperCase())}
+                    onFocus={() => void loadDrawCarScreen()}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         const code = joinInput.trim().toUpperCase();
@@ -474,7 +490,9 @@ export default function App() {
                         });
                       }
                     }}
-                    placeholder="ENTER ROOM CODE"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="ABC123…"
                     style={{ flex: 1, letterSpacing: '0.1em', fontVariantNumeric: 'tabular-nums' }}
                   />
                   <button
